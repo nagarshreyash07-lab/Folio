@@ -1,0 +1,39 @@
+node_modules/
+.pnpm-store/
+.next/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+.tmp/
+
+# Turbo cache
+.turbo/
+
+# VS Code local settings
+.vscode/
+
+# Database backups
+*.sql
+prisma_backup_before_baseline/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build output
+.next/
+dist/
+build/
+coverage/
+
+# TypeScript build artifacts
+*.tsbuildinfo

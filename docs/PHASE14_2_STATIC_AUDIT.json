@@ -1,0 +1,101 @@
+{
+  "audit": "FOLIO Phase 14 static readiness",
+  "generatedAt": "2026-12-24T11:03:41.864Z",
+  "summary": {
+    "checks": 18,
+    "blockers": 2,
+    "warnings": 1
+  },
+  "checks": [
+    {
+      "name": "Node.js 22 runtime",
+      "status": "PASS",
+      "detail": "Detected v22.16.0"
+    },
+    {
+      "name": "pnpm lockfile",
+      "status": "BLOCKER",
+      "detail": "Missing pnpm-lock.yaml; dependency resolution is not reproducible."
+    },
+    {
+      "name": "Prisma schema",
+      "status": "PASS",
+      "detail": "Expected prisma/schema.prisma."
+    },
+    {
+      "name": "Prisma migration lock",
+      "status": "PASS",
+      "detail": "Expected Prisma migration provider lock."
+    },
+    {
+      "name": "Production Compose",
+      "status": "PASS",
+      "detail": "Expected production Compose topology."
+    },
+    {
+      "name": "API Dockerfile",
+      "status": "PASS",
+      "detail": "Expected API container build definition."
+    },
+    {
+      "name": "Web Dockerfile",
+      "status": "PASS",
+      "detail": "Expected web container build definition."
+    },
+    {
+      "name": "CI workflow",
+      "status": "PASS",
+      "detail": "Expected automated validation workflow."
+    },
+    {
+      "name": "Production environment template",
+      "status": "PASS",
+      "detail": "Expected production environment template."
+    },
+    {
+      "name": "Acceptance runner",
+      "status": "PASS",
+      "detail": "Expected repeatable local acceptance command runner."
+    },
+    {
+      "name": "Safe baseline generator",
+      "status": "PASS",
+      "detail": "Expected guarded Prisma baseline generation and migration-history archival script."
+    },
+    {
+      "name": "API runtime workspace dependencies",
+      "status": "PASS",
+      "detail": "API runtime image must include app-level pnpm dependency links."
+    },
+    {
+      "name": "Protected reader PDF tools",
+      "status": "PASS",
+      "detail": "API runtime image must include Poppler for PDF page rendering."
+    },
+    {
+      "name": "Frozen dependency installs",
+      "status": "PASS",
+      "detail": "CI and container builds require the committed lockfile."
+    },
+    {
+      "name": "Database baseline migration",
+      "status": "BLOCKER",
+      "detail": "A complete initial migration must be generated from the current Prisma schema before clean-install migration testing."
+    },
+    {
+      "name": "Migration SQL files",
+      "status": "PASS",
+      "detail": "10 SQL migration(s) found across 10 migration directories."
+    },
+    {
+      "name": "Schema inventory",
+      "status": "PASS",
+      "detail": "45 Prisma models and 26 enums detected."
+    },
+    {
+      "name": "Docker CLI available",
+      "status": "WARNING",
+      "detail": "Docker CLI not found in this environment."
+    }
+  ]
+}

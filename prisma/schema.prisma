@@ -1,0 +1,1095 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DELETION_REQUESTED
+  DELETED
+}
+enum PublicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  PUBLISHED
+  REJECTED
+  SUSPENDED
+  ARCHIVED
+  REMOVED
+}
+enum LicenceStatus {
+  DRAFT
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  NEEDS_CHANGES
+  REJECTED
+  EXPIRED
+  SUSPENDED
+  REVOKED
+}
+enum LicenceReviewDecision {
+  APPROVE
+  REQUEST_CHANGES
+  REJECT
+  REVOKE
+  EXPIRE
+}
+enum LicenceEvidenceType {
+  RIGHTS_DECLARATION
+  COPYRIGHT_CERTIFICATE
+  PERMISSION_LETTER
+  PUBLISHING_AGREEMENT
+  PUBLIC_DOMAIN_PROOF
+  CREATIVE_COMMONS_REFERENCE
+  OTHER
+}
+enum TerritoryMode {
+  WORLDWIDE
+  SPECIFIC_COUNTRIES
+}
+enum LicenceRightType {
+  ONLINE_READING
+  DOWNLOAD
+  PRINTING
+  OFFLINE_ACCESS
+  REDISTRIBUTION
+  COMMERCIAL_DISTRIBUTION
+  RESALE
+  OWNERSHIP_TRANSFER
+}
+enum EntitlementStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+  TRANSFERRED
+  EXPIRED
+}
+enum EntitlementSourceType {
+  LEGACY
+  PURCHASE
+  FREE_CLAIM
+  ADMIN_GRANT
+  TRANSFER
+}
+enum TransferStatus {
+  LISTED
+  REQUESTED
+  AWAITING_PAYMENT
+  SETTLED
+  CANCELLED
+  EXPIRED
+  REJECTED
+}
+enum PaymentProvider {
+  RAZORPAY
+}
+enum OrderStatus {
+  PROVIDER_CREATING
+  PROVIDER_ERROR
+  AWAITING_PAYMENT
+  PAID
+  PAYMENT_FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUND_PENDING
+  REFUNDED
+}
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+enum WebhookStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  IGNORED
+  FAILED
+}
+enum RefundStatus {
+  SUBMISSION_UNKNOWN
+  PENDING
+  PROCESSED
+  FAILED
+}
+enum RoyaltyStatus {
+  ACCRUED
+  PAYABLE
+  PAYOUT_PENDING
+  PAID
+  REVERSED
+}
+enum PayoutStatus {
+  PREPARED
+  PAID
+  CANCELLED
+}
+enum DocumentStatus {
+  UPLOADED
+  SCANNING
+  CLEAN
+  INFECTED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+enum ReaderAssetKind {
+  PDF_PAGE
+  EPUB_CHAPTER
+}
+enum ReaderAssetJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+enum NotificationType {
+  REVIEW_RECEIVED
+  AUTHOR_RESPONSE
+  REVIEW_MODERATED
+  REPORT_RESOLVED
+  PURCHASE_CONFIRMED
+  SYSTEM
+}
+enum NotificationEmailStatus {
+  NOT_REQUESTED
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique
+  passwordHash String
+  status       AccountStatus @default(PENDING_VERIFICATION)
+  emailVerifiedAt DateTime?
+  termsAcceptedAt DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  profile      UserProfile?
+  publisherProfile PublisherProfile?
+  publications Publication[]
+  uploadedFiles PublicationFile[] @relation("PublicationFileUploader")
+  entitlements Entitlement[]
+  grantedEntitlements Entitlement[] @relation("EntitlementGrantedBy")
+  entitlementHistoryActions EntitlementHistory[] @relation("EntitlementHistoryActor")
+  sessions     UserSession[]
+  userRoles    UserRole[]
+  authTokens   AuthToken[]
+  rightsHeldLicences LicenceRecord[] @relation("LicenceRightsHolder")
+  reviewedLicences LicenceRecord[] @relation("LicenceReviewer")
+  licenceEvidenceUploads LicenceDocument[] @relation("LicenceDocumentUploader")
+  licenceReviews LicenceReview[] @relation("LicenceReviewReviewer")
+  readingSessions ReadingSession[]
+  readingProgress ReadingProgress[]
+  bookmarks Bookmark[]
+  highlights Highlight[]
+  readingNotes ReadingNote[]
+  orders CommerceOrder[]
+  refundsRequested Refund[] @relation("RefundRequester")
+  authoredOrderItems OrderItem[] @relation("OrderItemAuthor")
+  royalties Royalty[] @relation("AuthorRoyalties")
+  royaltiesReviewed Royalty[] @relation("RoyaltyReviewer")
+  payouts Payout[] @relation("AuthorPayouts")
+  payoutsCreated Payout[] @relation("PayoutCreatedBy")
+  auditLogs    AuditLog[]
+  notifications Notification[]
+  notificationPreferences NotificationPreference?
+  transferListings TransferListing[] @relation("TransferListingSeller")
+  transferRequestsBought TransferRequest[] @relation("TransferRequestBuyer")
+  transferRequestsSold TransferRequest[] @relation("TransferRequestSeller")
+  transferAudits TransferAudit[] @relation("TransferAuditActor")
+  publicationReviews PublicationReview[] @relation("PublicationReviewReviewer")
+  reviewReports ReviewReport[] @relation("ReviewReportReporter")
+  reviewModerations ReviewReport[] @relation("ReviewReportModerator")
+  userReportsTargeted UserReport[] @relation("UserReportTarget")
+  userReportsSubmitted UserReport[] @relation("UserReportReporter")
+  userReportModerations UserReport[] @relation("UserReportModerator")
+  moderationActions ModerationAction[] @relation("ModerationActionModerator")
+  transferSettlements TransferSettlement[] @relation("TransferSettlementSeller")
+  @@index([status, createdAt])
+}
+
+model UserProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  displayName String
+  biography   String?
+  avatarKey   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Role {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @unique
+  description String?
+  assignments UserRole[]
+}
+
+model UserRole {
+  userId String @db.Uuid
+  roleId String @db.Uuid
+  assignedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  @@id([userId, roleId])
+}
+
+model Publication {
+  id          String            @id @default(uuid()) @db.Uuid
+  creatorId   String            @db.Uuid
+  title       String
+  subtitle    String?
+  description String?
+  language    String            @default("en")
+  status      PublicationStatus @default(DRAFT)
+  slug        String?           @unique
+  isbn        String?           @db.VarChar(20)
+  edition     String?           @db.VarChar(80)
+  publicationDate DateTime?
+  priceMinor  BigInt?
+  currency    String?           @db.VarChar(3)
+  coverStorageKey String?       @unique
+  coverMimeType String?         @db.VarChar(50)
+  coverChecksumSha256 String?   @db.VarChar(64)
+  isFeatured  Boolean           @default(false)
+  featuredAt  DateTime?
+  publishedAt DateTime?
+  publishedVersionId String?    @unique @db.Uuid
+  publishedLicenceId String?    @unique @db.Uuid
+  publisherProfileId String?   @db.Uuid
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  creator     User              @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  publishedVersion PublicationVersion? @relation("PublicationPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  publishedLicence LicenceRecord? @relation("PublicationPublishedLicence", fields: [publishedLicenceId], references: [id], onDelete: SetNull)
+  publisherProfile PublisherProfile? @relation(fields: [publisherProfileId], references: [id], onDelete: SetNull)
+  categories PublicationCategory[]
+  tags PublicationTag[]
+  versions    PublicationVersion[]
+  licences    LicenceRecord[]
+  entitlements Entitlement[]
+  readerJobs ReaderAssetJob[]
+  readingSessions ReadingSession[]
+  readingProgress ReadingProgress[]
+  bookmarks Bookmark[]
+  highlights Highlight[]
+  readingNotes ReadingNote[]
+  orderItems OrderItem[]
+  transferListings TransferListing[]
+  transferRequests TransferRequest[]
+  publicationReviews PublicationReview[]
+  @@index([status, createdAt])
+  @@index([creatorId, status])
+  @@index([status, publishedAt])
+  @@index([isFeatured, publishedAt])
+  @@index([publisherProfileId, status])
+}
+
+model PublisherProfile {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @db.Uuid
+  name        String
+  slug        String   @unique
+  description String?  @db.VarChar(3000)
+  website     String?  @db.VarChar(500)
+  verifiedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  publications Publication[]
+  @@index([verifiedAt, name])
+}
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  publications PublicationCategory[]
+  @@index([isActive, name])
+}
+
+model Tag {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  slug        String   @unique
+  createdAt   DateTime @default(now())
+  publications PublicationTag[]
+  @@index([name])
+}
+
+model PublicationCategory {
+  publicationId String @db.Uuid
+  categoryId    String @db.Uuid
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  category      Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  @@id([publicationId, categoryId])
+  @@index([categoryId, publicationId])
+}
+
+model PublicationTag {
+  publicationId String @db.Uuid
+  tagId         String @db.Uuid
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  tag           Tag @relation(fields: [tagId], references: [id], onDelete: Restrict)
+  @@id([publicationId, tagId])
+  @@index([tagId, publicationId])
+}
+
+model PublicationVersion {
+  id            String         @id @default(uuid()) @db.Uuid
+  publicationId String         @db.Uuid
+  versionNumber Int
+  originalFileId String        @unique @db.Uuid
+  checksumSha256 String
+  createdAt     DateTime       @default(now())
+  publication   Publication    @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  originalFile  PublicationFile @relation(fields: [originalFileId], references: [id], onDelete: Restrict)
+  licences      LicenceRecord[]
+  publishedFor Publication? @relation("PublicationPublishedVersion")
+  readingSessions ReadingSession[]
+  readingProgress ReadingProgress[]
+  bookmarks Bookmark[]
+  highlights Highlight[]
+  readingNotes ReadingNote[]
+  readerAssets PublicationAsset[]
+  readerJobs ReaderAssetJob[]
+  orderItems OrderItem[]
+  @@unique([publicationId, versionNumber])
+}
+
+model PublicationFile {
+  id             String         @id @default(uuid()) @db.Uuid
+  storageKey     String         @unique
+  bucketName     String
+  originalName   String
+  detectedMime   String
+  uploadedById   String?        @db.Uuid
+  uploadedBy     User?          @relation("PublicationFileUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  sizeBytes      BigInt
+  checksumSha256 String
+  status         DocumentStatus @default(UPLOADED)
+  createdAt      DateTime       @default(now())
+  version        PublicationVersion?
+  @@index([status, createdAt])
+  @@index([uploadedById, createdAt])
+}
+
+model LicenceRecord {
+  id                   String        @id @default(uuid()) @db.Uuid
+  publicationId        String        @db.Uuid
+  publicationVersionId String?       @db.Uuid
+  rightsHolderId       String        @db.Uuid
+  status               LicenceStatus @default(DRAFT)
+  versionNumber        Int           @default(1)
+  licenceType          String
+  rightsHolderName     String
+  ownershipBasis       String
+  sourceReference      String?
+  territoryMode        TerritoryMode @default(WORLDWIDE)
+  territories          String[]      @default([])
+  validFrom            DateTime?
+  expiresAt            DateTime?
+  submittedAt          DateTime?
+  approvedAt           DateTime?
+  reviewerId           String?       @db.Uuid
+  decisionReason       String?
+  reviewNotes          String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  publication          Publication   @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  publicationVersion   PublicationVersion? @relation(fields: [publicationVersionId], references: [id], onDelete: Restrict)
+  rightsHolder         User          @relation("LicenceRightsHolder", fields: [rightsHolderId], references: [id], onDelete: Restrict)
+  reviewer             User?         @relation("LicenceReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  rights               LicenceRight[]
+  documents            LicenceDocument[]
+  reviews              LicenceReview[]
+  publishedFor Publication? @relation("PublicationPublishedLicence")
+  orderItems OrderItem[]
+  readingSessions ReadingSession[] @relation("ReadingSessionLicence")
+  @@unique([publicationId, versionNumber])
+  @@index([publicationId, status])
+  @@index([status, expiresAt])
+  @@index([status, submittedAt])
+  @@index([rightsHolderId, status])
+  @@index([reviewerId, status])
+  @@index([publicationVersionId, status])
+}
+
+model LicenceRight {
+  id        String           @id @default(uuid()) @db.Uuid
+  licenceId String           @db.Uuid
+  rightType LicenceRightType
+  allowed   Boolean
+  conditions Json?
+  licence   LicenceRecord    @relation(fields: [licenceId], references: [id], onDelete: Cascade)
+  @@unique([licenceId, rightType])
+}
+
+model LicenceDocument {
+  id             String        @id @default(uuid()) @db.Uuid
+  licenceId      String        @db.Uuid
+  uploadedById   String?       @db.Uuid
+  storageKey     String        @unique
+  originalName   String
+  detectedMime   String
+  documentType   LicenceEvidenceType
+  sizeBytes      BigInt
+  checksumSha256 String
+  status         DocumentStatus @default(UPLOADED)
+  uploadedAt     DateTime      @default(now())
+  licence        LicenceRecord @relation(fields: [licenceId], references: [id], onDelete: Restrict)
+  uploadedBy     User?         @relation("LicenceDocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  @@index([licenceId, status, uploadedAt])
+  @@index([uploadedById, uploadedAt])
+}
+
+model LicenceReview {
+  id            String               @id @default(uuid()) @db.Uuid
+  licenceId     String               @db.Uuid
+  reviewerId    String               @db.Uuid
+  decision      LicenceReviewDecision
+  publicReason  String
+  internalNotes String?
+  createdAt     DateTime             @default(now())
+  licence       LicenceRecord        @relation(fields: [licenceId], references: [id], onDelete: Restrict)
+  reviewer      User                 @relation("LicenceReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  @@index([licenceId, createdAt])
+  @@index([reviewerId, createdAt])
+}
+
+model Entitlement {
+  id               String                @id @default(uuid()) @db.Uuid
+  userId           String                @db.Uuid
+  publicationId    String                @db.Uuid
+  status           EntitlementStatus     @default(ACTIVE)
+  sourceType       EntitlementSourceType @default(LEGACY)
+  grantedAt        DateTime              @default(now())
+  grantedById      String?               @db.Uuid
+  expiresAt        DateTime?
+  suspendedAt      DateTime?
+  suspensionReason String?               @db.VarChar(500)
+  revokedAt        DateTime?
+  revocationReason String?               @db.VarChar(500)
+  sourceOrderId    String?               @db.Uuid
+  updatedAt        DateTime              @updatedAt
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy        User?                 @relation("EntitlementGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  publication      Publication           @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  sourceOrder      CommerceOrder?                @relation("EntitlementSourceOrder", fields: [sourceOrderId], references: [id], onDelete: SetNull)
+  history          EntitlementHistory[]
+  transferListings TransferListing[]
+  transferRequests TransferRequest[]
+  publicationReviews PublicationReview[]
+  @@index([userId, status, updatedAt])
+  @@index([publicationId, status])
+  @@index([status, expiresAt])
+  @@index([grantedById, grantedAt])
+  @@unique([userId, publicationId])
+}
+
+model EntitlementHistory {
+  id            String      @id @default(uuid()) @db.Uuid
+  entitlementId String      @db.Uuid
+  action        String
+  actorUserId   String?     @db.Uuid
+  reason        String?
+  metadata      Json?
+  createdAt     DateTime    @default(now())
+  entitlement   Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  actor         User?       @relation("EntitlementHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([entitlementId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+
+model ReaderAssetJob {
+  id                  String               @id @default(uuid()) @db.Uuid
+  publicationId       String               @db.Uuid
+  publicationVersionId String              @unique @db.Uuid
+  status              ReaderAssetJobStatus @default(QUEUED)
+  attempts            Int                  @default(0)
+  lockedAt            DateTime?
+  lastError           String?              @db.VarChar(1000)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  publication         Publication           @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion  PublicationVersion    @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@index([status, createdAt])
+  @@index([status, lockedAt])
+}
+
+model PublicationAsset {
+  id                  String           @id @default(uuid()) @db.Uuid
+  publicationVersionId String          @db.Uuid
+  kind                ReaderAssetKind
+  sequence            Int
+  title               String?          @db.VarChar(500)
+  storageKey          String           @unique
+  mimeType            String           @db.VarChar(100)
+  checksumSha256      String           @db.VarChar(64)
+  sizeBytes           BigInt
+  createdAt           DateTime         @default(now())
+  publicationVersion  PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@unique([publicationVersionId, kind, sequence])
+  @@index([publicationVersionId, kind, sequence])
+}
+
+model ReadingSession {
+  id             String      @id @default(uuid()) @db.Uuid
+  userId         String      @db.Uuid
+  publicationId  String      @db.Uuid
+  publicationVersionId String @db.Uuid
+  publicationLicenceId String @db.Uuid
+  authSessionId  String      @db.Uuid
+  tokenHash      String      @unique @db.VarChar(64)
+  watermarkCode  String      @db.VarChar(16)
+  userAgent      String?     @db.VarChar(512)
+  ipHash         String?     @db.VarChar(64)
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastActivityAt DateTime    @default(now())
+  createdAt      DateTime    @default(now())
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publication    Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Restrict)
+  publicationLicence LicenceRecord @relation("ReadingSessionLicence", fields: [publicationLicenceId], references: [id], onDelete: Restrict)
+  authSession    UserSession @relation(fields: [authSessionId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt, revokedAt])
+  @@index([publicationId, expiresAt, revokedAt])
+  @@index([publicationVersionId, expiresAt, revokedAt])
+  @@index([publicationLicenceId, expiresAt, revokedAt])
+  @@index([authSessionId, expiresAt, revokedAt])
+}
+
+model ReadingProgress {
+  id                   String      @id @default(uuid()) @db.Uuid
+  userId               String      @db.Uuid
+  publicationId        String      @db.Uuid
+  publicationVersionId String      @db.Uuid
+  currentAssetSequence Int         @default(1)
+  progressBasisPoints  Int         @default(0)
+  lastReadAt           DateTime    @default(now())
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  user                 User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publication          Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion   PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@unique([userId, publicationId])
+  @@index([userId, lastReadAt])
+}
+
+model Bookmark {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  publicationId String      @db.Uuid
+  publicationVersionId String @db.Uuid
+  assetSequence Int
+  label         String?     @db.VarChar(160)
+  createdAt     DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@index([userId, publicationId, assetSequence])
+}
+
+model Highlight {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  publicationId String      @db.Uuid
+  publicationVersionId String @db.Uuid
+  assetSequence Int
+  startOffset   Int
+  endOffset     Int
+  selectedText  String      @db.VarChar(2000)
+  color         String      @default("#f3d6a5") @db.VarChar(7)
+  createdAt     DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@index([userId, publicationId, assetSequence])
+}
+
+model ReadingNote {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  publicationId String      @db.Uuid
+  publicationVersionId String @db.Uuid
+  assetSequence Int
+  content       String      @db.VarChar(5000)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  publicationVersion PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Cascade)
+  @@index([userId, publicationId, assetSequence])
+}
+
+model UserSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  userAgent   String?  @db.VarChar(512)
+  ipHash      String?  @db.VarChar(64)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readerSessions ReadingSession[]
+  @@index([userId, expiresAt])
+  @@index([userId, revokedAt, expiresAt])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  resourceType String
+  resourceId  String?
+  reason      String?
+  metadata    Json?
+  previousHash String?
+  entryHash   String
+  createdAt   DateTime @default(now())
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([resourceType, resourceId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model AuthToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  tokenHash String        @unique
+  type      AuthTokenType
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, type, expiresAt])
+}
+
+
+model CommerceOrder {
+  id                       String          @id @default(uuid()) @db.Uuid
+  orderNumber              String          @unique @db.VarChar(40)
+  userId                   String          @db.Uuid
+  status                   OrderStatus     @default(PROVIDER_ERROR)
+  provider                 PaymentProvider @default(RAZORPAY)
+  providerOrderId          String?         @unique @db.VarChar(100)
+  idempotencyKey           String          @db.VarChar(100)
+  currency                 String          @db.VarChar(3)
+  subtotalMinor            BigInt
+  coinUsedMinor            BigInt          @default(0)
+  platformCommissionMinor  BigInt
+  authorEarningsMinor      BigInt
+  failureReason            String?         @db.VarChar(500)
+  paidAt                   DateTime?
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+  user                     User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items                    OrderItem[]
+  payments                 PaymentAttempt[]
+  refunds                  Refund[]
+  entitlements             Entitlement[]   @relation("EntitlementSourceOrder")
+  transferSettlements      TransferSettlement[] @relation("TransferSettlementOrder")
+  isResale                 Boolean         @default(false)
+  sellerProceedsMinor      BigInt          @default(0)
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id                    String           @id @default(uuid()) @db.Uuid
+  orderId               String           @db.Uuid
+  publicationId         String           @db.Uuid
+  publicationVersionId  String           @db.Uuid
+  licenceId             String           @db.Uuid
+  authorUserId          String           @db.Uuid
+  titleSnapshot         String           @db.VarChar(500)
+  unitPriceMinor        BigInt
+  platformCommissionBps Int
+  commissionMinor       BigInt
+  authorEarningsMinor   BigInt
+  currency              String           @db.VarChar(3)
+  createdAt             DateTime         @default(now())
+  order                 CommerceOrder    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  publication           Publication      @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  publicationVersion    PublicationVersion @relation(fields: [publicationVersionId], references: [id], onDelete: Restrict)
+  licence               LicenceRecord    @relation(fields: [licenceId], references: [id], onDelete: Restrict)
+  author                User             @relation("OrderItemAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  royalty               Royalty?
+  sellerProceedsMinor   BigInt           @default(0)
+  @@unique([orderId, publicationId])
+  @@index([authorUserId, createdAt])
+  @@index([publicationId, createdAt])
+}
+
+model PaymentAttempt {
+  id                    String          @id @default(uuid()) @db.Uuid
+  orderId               String          @db.Uuid
+  provider              PaymentProvider
+  providerOrderId       String          @db.VarChar(100)
+  providerPaymentId     String?         @unique @db.VarChar(100)
+  amountMinor           BigInt
+  currency              String          @db.VarChar(3)
+  status                PaymentStatus   @default(CREATED)
+  checkoutSignatureVerified Boolean     @default(false)
+  webhookSignatureVerified  Boolean     @default(false)
+  capturedAt            DateTime?
+  failureCode           String?         @db.VarChar(120)
+  failureDescription    String?         @db.VarChar(500)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  order                 CommerceOrder   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds               Refund[]
+  @@index([orderId, status, createdAt])
+  @@index([providerOrderId])
+}
+
+model PaymentWebhookEvent {
+  id              String          @id @default(uuid()) @db.Uuid
+  provider         PaymentProvider
+  providerEventId String          @db.VarChar(150)
+  eventType       String          @db.VarChar(100)
+  payloadSha256   String          @db.VarChar(64)
+  payload         Json?
+  status          WebhookStatus   @default(RECEIVED)
+  attemptCount    Int             @default(0)
+  nextAttemptAt   DateTime        @default(now())
+  lockedAt        DateTime?
+  failureReason   String?         @db.VarChar(500)
+  receivedAt      DateTime        @default(now())
+  processedAt     DateTime?
+  @@unique([provider, providerEventId])
+  @@index([status, receivedAt])
+  @@index([status, nextAttemptAt, receivedAt])
+}
+
+model Refund {
+  id                 String       @id @default(uuid()) @db.Uuid
+  orderId            String       @db.Uuid
+  paymentAttemptId   String       @db.Uuid
+  providerRefundId   String?      @unique @db.VarChar(100)
+  amountMinor        BigInt
+  currency           String       @db.VarChar(3)
+  status             RefundStatus @default(SUBMISSION_UNKNOWN)
+  reason             String       @db.VarChar(500)
+  idempotencyKey     String       @db.VarChar(100)
+  providerReceipt    String       @unique @db.VarChar(40)
+  requestedById     String       @db.Uuid
+  settledAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  order              CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  paymentAttempt     PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+  requestedBy        User         @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId, status, createdAt])
+}
+
+model Royalty {
+  id                    String        @id @default(uuid()) @db.Uuid
+  orderItemId           String        @unique @db.Uuid
+  authorUserId          String        @db.Uuid
+  reviewedById          String?       @db.Uuid
+  grossMinor            BigInt
+  platformCommissionMinor BigInt
+  refundedMinor         BigInt        @default(0)
+  netMinor              BigInt
+  currency              String        @db.VarChar(3)
+  status                RoyaltyStatus @default(ACCRUED)
+  reviewReason          String?       @db.VarChar(500)
+  reviewedAt            DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  orderItem             OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  author                User          @relation("AuthorRoyalties", fields: [authorUserId], references: [id], onDelete: Restrict)
+  reviewedBy            User?         @relation("RoyaltyReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  payoutLine            PayoutLine?
+  @@index([authorUserId, status, createdAt])
+}
+
+model Payout {
+  id                String       @id @default(uuid()) @db.Uuid
+  payoutNumber      String       @unique @db.VarChar(40)
+  authorUserId      String       @db.Uuid
+  createdById       String       @db.Uuid
+  amountMinor       BigInt
+  currency          String       @db.VarChar(3)
+  status            PayoutStatus @default(PREPARED)
+  externalReference String?      @db.VarChar(150)
+  notes             String?      @db.VarChar(1000)
+  paidAt            DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  author            User         @relation("AuthorPayouts", fields: [authorUserId], references: [id], onDelete: Restrict)
+  createdBy         User         @relation("PayoutCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  lines             PayoutLine[]
+  @@index([authorUserId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model PayoutLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  payoutId    String   @db.Uuid
+  royaltyId   String   @unique @db.Uuid
+  amountMinor BigInt
+  createdAt   DateTime @default(now())
+  payout      Payout   @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  royalty     Royalty  @relation(fields: [royaltyId], references: [id], onDelete: Restrict)
+  @@index([payoutId])
+}
+
+
+model TransferListing {
+  id String @id @default(uuid()) @db.Uuid
+  entitlementId String @db.Uuid
+  sellerUserId String @db.Uuid
+  publicationId String @db.Uuid
+  askingPriceMinor BigInt
+  currency String @db.VarChar(3)
+  status TransferStatus @default(LISTED)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  reservedUntil DateTime?
+  entitlement Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  seller User @relation("TransferListingSeller", fields: [sellerUserId], references: [id], onDelete: Restrict)
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  requests TransferRequest[]
+  @@index([status, expiresAt, createdAt])
+  @@index([sellerUserId, status])
+  @@index([entitlementId, status])
+}
+model TransferRequest {
+  id String @id @default(uuid()) @db.Uuid
+  listingId String @db.Uuid
+  buyerUserId String @db.Uuid
+  sellerUserId String @db.Uuid
+  entitlementId String @db.Uuid
+  publicationId String @db.Uuid
+  amountMinor BigInt
+  currency String @db.VarChar(3)
+  status TransferStatus @default(REQUESTED)
+  orderId String? @db.Uuid
+  settledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  listing TransferListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  buyer User @relation("TransferRequestBuyer", fields: [buyerUserId], references: [id], onDelete: Restrict)
+  seller User @relation("TransferRequestSeller", fields: [sellerUserId], references: [id], onDelete: Restrict)
+  entitlement Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  audits TransferAudit[]
+  settlement TransferSettlement? @relation("TransferSettlementTransfer")
+  @@unique([orderId])
+  @@unique([listingId, buyerUserId])
+  @@index([buyerUserId, status, createdAt])
+  @@index([sellerUserId, status, createdAt])
+}
+model TransferAudit {
+  id String @id @default(uuid()) @db.Uuid
+  transferId String @db.Uuid
+  actorUserId String? @db.Uuid
+  action String @db.VarChar(80)
+  reason String? @db.VarChar(500)
+  metadata Json?
+  createdAt DateTime @default(now())
+  transfer TransferRequest @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  actor User? @relation("TransferAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  @@index([transferId, createdAt])
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+  REMOVED
+}
+enum ReviewReportStatus {
+  OPEN
+  UNDER_REVIEW
+  DISMISSED
+  ACTIONED
+}
+enum UserReportStatus {
+  OPEN
+  UNDER_REVIEW
+  DISMISSED
+  ACTIONED
+}
+model PublicationReview {
+  id String @id @default(uuid()) @db.Uuid
+  publicationId String @db.Uuid
+  reviewerUserId String @db.Uuid
+  entitlementId String @db.Uuid
+  rating Int
+  title String? @db.VarChar(120)
+  body String @db.VarChar(4000)
+  status ReviewStatus @default(PUBLISHED)
+  authorResponse String? @db.VarChar(2000)
+  authorRespondedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  reviewer User @relation("PublicationReviewReviewer", fields: [reviewerUserId], references: [id], onDelete: Restrict)
+  entitlement Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
+  reports ReviewReport[]
+  @@unique([publicationId, reviewerUserId])
+  @@unique([entitlementId])
+  @@index([publicationId, status, createdAt])
+  @@index([reviewerUserId, createdAt])
+}
+model ReviewReport {
+  id String @id @default(uuid()) @db.Uuid
+  reviewId String @db.Uuid
+  reporterUserId String @db.Uuid
+  reason String @db.VarChar(60)
+  details String? @db.VarChar(1000)
+  status ReviewReportStatus @default(OPEN)
+  moderatorUserId String? @db.Uuid
+  resolutionNote String? @db.VarChar(1000)
+  resolvedAt DateTime?
+  createdAt DateTime @default(now())
+  review PublicationReview @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+  reporter User @relation("ReviewReportReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  moderator User? @relation("ReviewReportModerator", fields: [moderatorUserId], references: [id], onDelete: SetNull)
+  @@unique([reviewId, reporterUserId])
+  @@index([status, createdAt])
+}
+model UserReport {
+  id String @id @default(uuid()) @db.Uuid
+  targetUserId String @db.Uuid
+  reporterUserId String @db.Uuid
+  reason String @db.VarChar(60)
+  details String? @db.VarChar(1000)
+  status UserReportStatus @default(OPEN)
+  moderatorUserId String? @db.Uuid
+  resolutionNote String? @db.VarChar(1000)
+  resolvedAt DateTime?
+  createdAt DateTime @default(now())
+  target User @relation("UserReportTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
+  reporter User @relation("UserReportReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  moderator User? @relation("UserReportModerator", fields: [moderatorUserId], references: [id], onDelete: SetNull)
+  @@unique([targetUserId, reporterUserId])
+  @@index([status, createdAt])
+}
+model ModerationAction {
+  id String @id @default(uuid()) @db.Uuid
+  moderatorUserId String @db.Uuid
+  targetType String @db.VarChar(30)
+  targetId String @db.Uuid
+  action String @db.VarChar(60)
+  reason String @db.VarChar(1000)
+  metadata Json?
+  createdAt DateTime @default(now())
+  moderator User @relation("ModerationActionModerator", fields: [moderatorUserId], references: [id], onDelete: Restrict)
+  @@index([targetType, targetId, createdAt])
+  @@index([moderatorUserId, createdAt])
+}
+
+
+model Notification {
+  id             String @id @default(uuid()) @db.Uuid
+  userId         String @db.Uuid
+  type           NotificationType
+  title          String @db.VarChar(160)
+  message        String @db.VarChar(1000)
+  href           String? @db.VarChar(500)
+  metadata       Json?
+  readAt         DateTime?
+  emailStatus    NotificationEmailStatus @default(NOT_REQUESTED)
+  emailAttempts  Int @default(0)
+  emailLockedAt  DateTime?
+  emailSentAt    DateTime?
+  emailNextAttemptAt DateTime?
+  emailLastError String? @db.VarChar(1000)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt, createdAt])
+  @@index([emailStatus, emailNextAttemptAt, createdAt])
+}
+
+model NotificationPreference {
+  userId       String @id @db.Uuid
+  emailEnabled Boolean @default(true)
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt    DateTime @updatedAt
+}
+
+model TransferSettlement {
+  id                  String    @id @default(uuid()) @db.Uuid
+  transferId          String    @unique @db.Uuid
+  orderId             String    @unique @db.Uuid
+  sellerUserId        String    @db.Uuid
+  sellerSourceOrderId String?   @db.Uuid
+  grossMinor          BigInt
+  authorRoyaltyMinor  BigInt
+  platformFeeMinor    BigInt
+  sellerProceedsMinor BigInt
+  currency            String    @db.VarChar(3)
+  status              String    @default("HELD") @db.VarChar(20)
+  externalReference   String?   @db.VarChar(120)
+  paidAt              DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  transfer            TransferRequest @relation("TransferSettlementTransfer", fields: [transferId], references: [id], onDelete: Restrict)
+  order               CommerceOrder @relation("TransferSettlementOrder", fields: [orderId], references: [id], onDelete: Restrict)
+  seller              User @relation("TransferSettlementSeller", fields: [sellerUserId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([sellerSourceOrderId])
+}
+
+model ResalePolicyVersion {
+  id String @id @default(uuid()) @db.Uuid
+  publicationId String @db.Uuid
+  version Int
+  enabled Boolean
+  fixedPriceMinor BigInt?
+  minPriceMinor BigInt
+  maxPriceMinor BigInt
+  authorRoyaltyBps Int
+  maxResales Int?
+  createdAt DateTime @default(now())
+  @@unique([publicationId, version])
+}
+
+model WalletEntry {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  category String @db.VarChar(10)
+  amountMinor BigInt
+  reason String @db.VarChar(200)
+  idempotencyKey String @unique @db.VarChar(120)
+  createdAt DateTime @default(now())
+  @@index([userId, category])
+}

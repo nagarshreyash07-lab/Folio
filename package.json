@@ -1,0 +1,35 @@
+{
+  "name": "folio-platform",
+  "version": "0.2.0",
+  "private": true,
+  "packageManager": "pnpm@10.6.0",
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "dev:web": "pnpm --filter @folio/web dev",
+    "dev:api": "pnpm --filter @folio/api start:dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "db:validate": "prisma validate",
+    "db:seed-roles": "node scripts/seed-system-roles.cjs",
+    "db:seed-catalogue": "node scripts/seed-catalogue.cjs",
+    "reader:worker": "pnpm --filter @folio/api worker:reader-assets",
+    "payments:worker": "pnpm --filter @folio/api worker:payments",
+    "notifications:worker": "pnpm --filter @folio/api worker:notifications",
+    "ops:audit": "node scripts/phase14-static-audit.mjs",
+    "db:baseline": "bash scripts/create-clean-baseline.sh",
+    "ops:acceptance": "bash scripts/phase14-acceptance.sh"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0"
+  },
+  "devDependencies": {
+    "prisma": "6.19.0",
+    "turbo": "2.5.0",
+    "typescript": "5.8.3"
+  }
+}
