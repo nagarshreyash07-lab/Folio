@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { SessionProvider } from '@/components/session';
+import SiteHeader from '@/components/site-header';
 
 export const metadata: Metadata = {
   title: 'FOLIO — Read. Publish. Exchange. Grow.',
@@ -7,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en"><body><SessionProvider><SiteHeader />{children}</SessionProvider></body></html>;
 }

@@ -16,6 +16,7 @@
     "db:studio": "prisma studio",
     "db:validate": "prisma validate",
     "db:seed-roles": "node scripts/seed-system-roles.cjs",
+    "admin:grant": "node scripts/grant-super-admin.cjs",
     "db:seed-catalogue": "node scripts/seed-catalogue.cjs",
     "reader:worker": "pnpm --filter @folio/api worker:reader-assets",
     "payments:worker": "pnpm --filter @folio/api worker:payments",

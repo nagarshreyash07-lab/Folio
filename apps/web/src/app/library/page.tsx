@@ -80,10 +80,9 @@ export default function LibraryPage() {
     }
   }
 
-  if (loading) return <main className="dashboard-shell"><header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><Link href="/catalogue">Discover</Link></header><section className="dashboard-intro"><div className="eyebrow">Your collection</div><h1 className="auth-title">Opening your library.</h1><p className="auth-copy">Checking access and synchronising your reading progress.</p></section></main>;
+  if (loading) return <main className="dashboard-shell"><section className="dashboard-intro"><div className="eyebrow">Your collection</div><h1 className="auth-title">Opening your library.</h1><p className="auth-copy">Checking access and synchronising your reading progress.</p></section></main>;
 
   return <main className="dashboard-shell"><Link className="secondary" href="/wallet">Folio Coins wallet</Link>
-    <header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/catalogue">Discover</Link><Link href="/exchange">Exchange</Link><Link href="/account">Account</Link></nav></header>
     <section className="dashboard-intro"><div className="eyebrow">My library</div><h1 className="auth-title">Your reading collection.</h1><p className="auth-copy">Books and reading permissions associated with your account. Access is checked again whenever you open the protected reader.</p></section>
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="form-note" role="status">{notice}</p>}

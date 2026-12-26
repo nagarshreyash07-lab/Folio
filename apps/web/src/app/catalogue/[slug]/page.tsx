@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import CoinOption from '@/components/coin-option';
 
 declare global {
   interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void }; }
@@ -25,8 +26,9 @@ export default function PublicationDetailPage() {
   const [book, setBook] = useState<Detail | null>(null); const [error, setError] = useState('');
   const [paymentBusy, setPaymentBusy] = useState(false); const [paymentError, setPaymentError] = useState(''); const [paymentMessage, setPaymentMessage] = useState(''); const [razorpayReady, setRazorpayReady] = useState(false);
   const idempotencyKey = useRef<string | null>(null);
+  const coinMinor = useRef<string | undefined>(undefined);
   useEffect(() => { if (params.slug) apiRequest<Detail>(`/catalogue/${encodeURIComponent(params.slug)}`).then(setBook).catch((err) => setError(err instanceof Error ? err.message : 'Publication unavailable.')); }, [params.slug]);
-  if (error) return <main className="dashboard-shell"><header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><Link href="/catalogue">Catalogue</Link></header><section className="dashboard-panel detail-error"><h1 className="auth-title">Publication unavailable.</h1><p className="form-error">{error}</p><Link className="primary" href="/catalogue">Return to catalogue</Link></section></main>;
+  if (error) return <main className="dashboard-shell"><section className="dashboard-panel detail-error"><h1 className="auth-title">Publication unavailable.</h1><p className="form-error">{error}</p><Link className="primary" href="/catalogue">Return to catalogue</Link></section></main>;
   if (!book) return <main className="dashboard-shell"><p className="form-note">Loading publication…</p></main>;
   async function addToLibrary() {
     if (!book || claimBusy) return;
@@ -44,7 +46,7 @@ export default function PublicationDetailPage() {
       const RazorpayCheckout = window.Razorpay;
       if (!razorpayReady || !RazorpayCheckout) throw new Error('Secure checkout is still loading. Refresh the page and try again.');
       idempotencyKey.current ??= crypto.randomUUID();
-      const checkout = await apiRequest<CheckoutPayload>('/payments/checkout', { method: 'POST', body: JSON.stringify({ publicationId: book.id, idempotencyKey: idempotencyKey.current }) });
+      const checkout = await apiRequest<CheckoutPayload>('/payments/checkout', { method: 'POST', body: JSON.stringify({ publicationId: book.id, idempotencyKey: idempotencyKey.current, coinMinor: coinMinor.current }) });
       if (checkout.alreadyPaid || checkout.status === 'PAID') { setPaymentMessage('FOLIO has already recorded payment for this order. Check your library; contact support if reading access is missing.'); setPaymentBusy(false); return; }
       if (!checkout.keyId || !checkout.providerOrderId || !checkout.amountMinor || !checkout.currency) throw new Error('FOLIO did not receive a valid secure checkout session.');
       const checkoutInstance = new RazorpayCheckout({
@@ -67,14 +69,13 @@ export default function PublicationDetailPage() {
   const cover = book.coverUrl ? `${apiBase}${book.coverUrl.replace(/^\/api\/v1/, '')}` : null;
   const amount = book.priceMinor === null ? null : BigInt(book.priceMinor);
   const price = amount === null ? 'Price unavailable' : amount > 0n ? `${book.currency ?? ''} ${amount / 100n}.${String(amount % 100n).padStart(2, '0')}` : 'Free';
-  return <main className="dashboard-shell"><Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" onReady={() => setRazorpayReady(true)} onError={() => setPaymentError('Secure checkout could not be loaded.')} /><header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/catalogue">Catalogue</Link><Link href="/library">My library</Link><Link href="/login">Sign in</Link></nav></header>
-    <section className="publication-detail">
+  return <main className="dashboard-shell"><Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" onReady={() => setRazorpayReady(true)} onError={() => setPaymentError('Secure checkout could not be loaded.')} />    <section className="publication-detail">
       <div className="detail-cover">{cover ? <img src={cover} alt={`Cover of ${book.title}`}/> : <div className="book-cover-placeholder"><span>FOLIO</span><strong>{book.title}</strong></div>}</div>
       <div className="detail-content"><div className="eyebrow">Verified publication</div><h1 className="auth-title">{book.title}</h1>{book.subtitle && <p className="detail-subtitle">{book.subtitle}</p>}<p className="detail-author">By <Link href={`/authors/${book.author?.id ?? ''}`}>{book.author?.displayName ?? 'FOLIO Author'}</Link>{book.publisher && <> · Published by <Link href={`/publishers/${book.publisher.slug}`}>{book.publisher.name}</Link></>}</p>
         <div className="detail-taxonomy">{book.categories.map((item) => <span className="pill" key={item.slug}>{item.name}</span>)}</div>
         <div className="detail-price">{price}</div>
         <p className="detail-access-note">This publication has passed FOLIO&apos;s rights-review workflow. Reading access is provided through FOLIO&apos;s protected reader and requires an active entitlement.</p>
-        {amount === 0n ? <div className="detail-reader-action"><button className="primary" disabled={claimBusy} onClick={() => void addToLibrary()}>{claimBusy ? 'Adding…' : 'Add to my library'}</button>{claimMessage && <><p className="form-success" role="status">{claimMessage}</p><Link className="secondary" href="/library">Open my library</Link></>}{claimError && <p className="form-error" role="alert">{claimError}</p>}</div> : amount !== null && amount > 0n && book.currency === 'INR' ? <div className="detail-reader-action"><button className="primary" disabled={paymentBusy || !razorpayReady} onClick={() => void purchasePublication()}>{paymentBusy ? 'Preparing secure checkout…' : !razorpayReady ? 'Loading secure checkout…' : 'Purchase and read'}</button>{paymentError && <p className="form-error" role="alert">{paymentError}</p>}{paymentMessage && <p className="form-note" role="status">{paymentMessage}</p>}<p className="form-note">Checkout is server-priced in INR. FOLIO activates reading access only after independently verifying captured payment.</p><Link href="/payments/orders">View my orders</Link></div> : <p className="form-note">This publication is not currently available for purchase. Pricing must be set in INR before checkout can begin.</p>}
+        {amount === 0n ? <div className="detail-reader-action"><button className="primary" disabled={claimBusy} onClick={() => void addToLibrary()}>{claimBusy ? 'Adding…' : 'Add to my library'}</button>{claimMessage && <><p className="form-success" role="status">{claimMessage}</p><Link className="secondary" href="/library">Open my library</Link></>}{claimError && <p className="form-error" role="alert">{claimError}</p>}</div> : amount !== null && amount > 0n && book.currency === 'INR' ? <div className="detail-reader-action"><CoinOption onChange={(value) => { coinMinor.current = value; idempotencyKey.current = null; }} /><button className="primary" disabled={paymentBusy || !razorpayReady} onClick={() => void purchasePublication()}>{paymentBusy ? 'Preparing secure checkout…' : !razorpayReady ? 'Loading secure checkout…' : 'Purchase and read'}</button>{paymentError && <p className="form-error" role="alert">{paymentError}</p>}{paymentMessage && <p className="form-note" role="status">{paymentMessage}</p>}<p className="form-note">Checkout is server-priced in INR. FOLIO activates reading access only after independently verifying captured payment.</p><Link href="/payments/orders">View my orders</Link></div> : <p className="form-note">This publication is not currently available for purchase. Pricing must be set in INR before checkout can begin.</p>}
         <div className="detail-facts">{book.language && <div><small>Language</small><strong>{book.language.toUpperCase()}</strong></div>}{book.edition && <div><small>Edition</small><strong>{book.edition}</strong></div>}{book.isbn && <div><small>ISBN</small><strong>{book.isbn}</strong></div>}{book.publicationDate && <div><small>Publication date</small><strong>{new Date(book.publicationDate).toLocaleDateString()}</strong></div>}</div>
       </div>
     </section>

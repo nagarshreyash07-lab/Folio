@@ -57,6 +57,16 @@ export default function AuthorManuscriptsPage() {
 
   useEffect(() => { void loadManuscripts(); }, [loadManuscripts]);
 
+  async function rescan(id: string) {
+    setError(''); setMessage(''); setBusy(true);
+    try {
+      const result = await apiRequest<{ message: string }>(`/manuscripts/${id}/rescan`, { method: 'POST' });
+      await loadManuscripts();
+      setMessage(result.message);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Scan failed.'); }
+    finally { setBusy(false); }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -91,7 +101,6 @@ export default function AuthorManuscriptsPage() {
 
   return (
     <main className="dashboard-shell">
-      <header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/author">Workspace</Link><Link href="/author/publications">Publications</Link><Link href="/author/licences">Rights &amp; licences</Link><Link href="/account">Account</Link></nav></header>
       <section className="dashboard-intro">
         <div className="eyebrow">Private manuscript intake</div>
         <h1 className="auth-title">Bring your work into FOLIO.</h1>
@@ -124,7 +133,7 @@ export default function AuthorManuscriptsPage() {
         <h2>Your manuscripts</h2>
         {!loaded ? <p className="form-note">Loading your private manuscripts…</p> : items.length === 0 ? <p className="form-note">No manuscripts have been uploaded yet.</p> : <div className="publication-list">{items.map((item) => {
           const current = item.versions[0]?.originalFile;
-          return <div className="publication-row" key={item.id}><div><strong>{item.title}</strong><small>{current?.originalName ?? 'File unavailable'} · {current ? formatBytes(current.sizeBytes) : ''} · {item.language.toUpperCase()}</small><small>File scan: {current?.status ?? 'UNKNOWN'} · Draft status: {item.status.replaceAll('_', ' ')}</small></div><div className="publication-row-actions"><span className="status-pill">{current?.status ?? 'UNKNOWN'}</span><Link className="secondary" href={`/author/publications/${item.id}`}>Edit details</Link></div></div>;
+          return <div className="publication-row" key={item.id}><div><strong>{item.title}</strong><small>{current?.originalName ?? 'File unavailable'} · {current ? formatBytes(current.sizeBytes) : ''} · {item.language.toUpperCase()}</small><small>File scan: {current?.status ?? 'UNKNOWN'} · Draft status: {item.status.replaceAll('_', ' ')}</small></div><div className="publication-row-actions"><span className="status-pill">{current?.status ?? 'UNKNOWN'}</span><Link className="secondary" href={`/author/publications/${item.id}`}>Edit details</Link>{['UPLOADED', 'FAILED'].includes(current?.status ?? '') && <button className="secondary" type="button" disabled={busy} onClick={() => void rescan(item.id)}>Scan again</button>}{current?.status === 'CLEAN' && ['DRAFT', 'REJECTED'].includes(item.status) && <Link className="primary" href="/author/licences">Apply for rights</Link>}</div></div>;
         })}</div>}
       </section>
     </main>

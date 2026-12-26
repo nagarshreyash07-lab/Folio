@@ -41,14 +41,21 @@ describe('PublicationService — Phase 6', () => {
   it('refuses publishing without a current clean manuscript version', async () => {
     const { service, tx } = harness();
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: null, versions: [] });
-    await expect(service.publish('author-1', 'pub-1')).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(ConflictException);
     expect(tx.licenceRecord.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('stops an administrator publishing their own book', async () => {
+    const { service, tx } = harness();
+    tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', creatorId: 'admin-1', title: 'Book', priceMinor: 0n, versions: [] });
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.publication.updateMany).not.toHaveBeenCalled();
   });
 
   it('requires an explicit price; zero is the free-publication setting', async () => {
     const { service, tx } = harness();
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: null, versions: [{ id: 'version-1', originalFile: { status: 'CLEAN' } }] });
-    await expect(service.publish('author-1', 'pub-1')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.licenceRecord.findFirst).not.toHaveBeenCalled();
   });
 
@@ -56,7 +63,7 @@ describe('PublicationService — Phase 6', () => {
     const { service, tx } = harness();
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: 0n, currency: null, versions: [{ id: 'version-1', originalFile: { status: 'CLEAN' } }] });
     tx.licenceRecord.findFirst.mockResolvedValue({ id: 'licence-1', rights: [{ rightType: 'ONLINE_READING', allowed: false }] });
-    await expect(service.publish('author-1', 'pub-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(ForbiddenException);
     expect(tx.licenceRecord.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ publicationId: 'pub-1', publicationVersionId: 'version-1', status: 'APPROVED', territoryMode: 'WORLDWIDE' }),
     }));
@@ -66,7 +73,7 @@ describe('PublicationService — Phase 6', () => {
   it('requires a currency code before publishing a paid publication', async () => {
     const { service, tx } = harness();
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: 500n, currency: null, versions: [{ id: 'version-1', originalFile: { status: 'CLEAN' } }] });
-    await expect(service.publish('author-1', 'pub-1')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.licenceRecord.findFirst).not.toHaveBeenCalled();
   });
 
@@ -74,7 +81,7 @@ describe('PublicationService — Phase 6', () => {
     const { service, tx } = harness();
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: 500n, currency: 'INR', versions: [{ id: 'version-1', originalFile: { status: 'CLEAN' } }] });
     tx.licenceRecord.findFirst.mockResolvedValue({ id: 'licence-1', rights: [{ rightType: 'ONLINE_READING', allowed: true }, { rightType: 'COMMERCIAL_DISTRIBUTION', allowed: false }] });
-    await expect(service.publish('author-1', 'pub-1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.publish('admin-1', 'pub-1')).rejects.toBeInstanceOf(ForbiddenException);
     expect(tx.publication.updateMany).not.toHaveBeenCalled();
   });
 
@@ -83,7 +90,7 @@ describe('PublicationService — Phase 6', () => {
     tx.publication.findFirst.mockResolvedValue({ id: 'pub-1', title: 'Book', priceMinor: 0n, currency: null, versions: [{ id: 'version-1', originalFile: { status: 'CLEAN' } }] });
     tx.licenceRecord.findFirst.mockResolvedValue({ id: 'licence-1', rights: [{ rightType: 'ONLINE_READING', allowed: true }] });
     tx.publication.updateMany.mockResolvedValue({ count: 1 });
-    const result = await service.publish('author-1', 'pub-1');
+    const result = await service.publish('admin-1', 'pub-1');
     expect(result.status).toBe('PUBLISHED');
     expect(tx.publication.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'PUBLISHED', publishedVersionId: 'version-1', publishedLicenceId: 'licence-1' }),

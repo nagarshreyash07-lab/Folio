@@ -27,6 +27,12 @@ export class ManuscriptController {
     return this.manuscripts.upload(request.user!.id, dto, file);
   }
 
+  @Post(':publicationId/rescan')
+  @UseGuards(UploadRateLimitGuard)
+  rescan(@Req() request: Request, @Param('publicationId') publicationId: string) {
+    return this.manuscripts.rescan(request.user!.id, publicationId);
+  }
+
   @Get('me')
   listMine(@Req() request: Request) {
     return this.manuscripts.listMine(request.user!.id);

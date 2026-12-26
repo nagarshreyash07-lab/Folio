@@ -15,14 +15,32 @@ export async function reserveCoins(tx: Prisma.TransactionClient, userId: string,
   await postEntry(tx, { userId, category: 'REWARD', amountMinor: -amountMinor, reason: 'Coins used on a purchase', idempotencyKey: `redeem:${orderId}` });
 }
 
-/** Return coins once when an order fails, expires or is fully refunded. */
+const findEntry = (tx: Prisma.TransactionClient, idempotencyKey: string) => (tx as any).walletEntry.findUnique({ where: { idempotencyKey } });
+
+/** Return held coins once when an order errors, expires or is fully refunded. */
 export async function releaseCoins(tx: Prisma.TransactionClient, orderId: string) {
-  const entry = await (tx as any).walletEntry.findUnique({ where: { idempotencyKey: `redeem:${orderId}` } });
-  if (entry) {
-    const amountValue: unknown = entry.amountMinor;
-    const amountMinor: bigint = typeof amountValue === 'bigint'
-      ? amountValue
-      : BigInt(String(amountValue ?? 0));
-    await postEntry(tx, { userId: entry.userId, category: 'REWARD', amountMinor: -amountMinor, reason: 'Coins returned', idempotencyKey: `redeem-release:${orderId}` });
+  const retake = await findEntry(tx, `redeem-retake:${orderId}`);
+  const debit = retake ?? await findEntry(tx, `redeem:${orderId}`);
+  if (!debit) return;
+  const key = retake ? `redeem-release-retake:${orderId}` : `redeem-release:${orderId}`;
+  const creditMinor = retake
+    ? -BigInt(String(retake.amountMinor))
+    : -BigInt(String(debit.amountMinor));
+  await postEntry(tx, { userId: debit.userId, category: 'REWARD', amountMinor: creditMinor, reason: 'Coins returned', idempotencyKey: key });
+}
+
+/**
+ * Call when payment is captured. If the order's coins were already returned (it expired), take them again.
+ * False means they have since been spent, so the order must not be fulfilled at the discounted price.
+ */
+export async function holdCoins(tx: Prisma.TransactionClient, orderId: string): Promise<boolean> {
+  const debit = await findEntry(tx, `redeem:${orderId}`);
+  if (!debit || !await findEntry(tx, `redeem-release:${orderId}`) || await findEntry(tx, `redeem-retake:${orderId}`)) return true;
+  try {
+    await postEntry(tx, { userId: debit.userId, category: 'REWARD', amountMinor: BigInt(String(debit.amountMinor)), reason: 'Coins used on a purchase', idempotencyKey: `redeem-retake:${orderId}` });
+    return true;
+  } catch (error) {
+    if ((error as Error).message === 'Insufficient coins.') return false;
+    throw error;
   }
 }

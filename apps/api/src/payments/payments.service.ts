@@ -13,7 +13,7 @@ import { commissionFor, parseCommissionBps, proportionalNet, toSafeProviderAmoun
 import { RazorpayProvider } from './razorpay.provider';
 import { RESALE_RESERVATION_MS, resaleConfig, settleResale, splitResale } from '../transfers/resale';
 import { isCapturedPaymentState } from './payment-state';
-import { redeemableMinor, reserveCoins, releaseCoins } from '../transfers/coin-redemption';
+import { redeemableMinor, reserveCoins, releaseCoins, holdCoins } from '../transfers/coin-redemption';
 
 type ProviderPayment = { id: string; order_id: string; amount: number; currency: string; status: string; error_code?: string; error_description?: string };
 type WebhookBody = { event?: string; payload?: { payment?: { entity?: ProviderPayment }; order?: { entity?: { id?: string } }; refund?: { entity?: { id?: string; payment_id?: string; receipt?: string; status?: string; amount?: number; currency?: string } } } };
@@ -560,6 +560,22 @@ export class PaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  /** Returns coins held by orders left unpaid for a day. Safe to run repeatedly. */
+  async releaseStaleCoins(now = new Date()) {
+    const unpaid = ['PROVIDER_CREATING', 'PROVIDER_ERROR', 'AWAITING_PAYMENT'] as const;
+    const stale = await this.prisma.commerceOrder.findMany({
+      where: { status: { in: [...unpaid] }, coinUsedMinor: { gt: 0n }, createdAt: { lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
+      select: { id: true },
+    });
+    for (const { id } of stale) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM "CommerceOrder" WHERE id = ${id}::uuid FOR UPDATE`);
+        const order = await tx.commerceOrder.findUnique({ where: { id }, select: { status: true } });
+        if (order && (unpaid as readonly string[]).includes(order.status)) await releaseCoins(tx, id);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }
+  }
+
   private payableMinor(order: { subtotalMinor: bigint; coinUsedMinor?: bigint }): bigint {
     const subtotalMinor = typeof order.subtotalMinor === 'bigint' ? order.subtotalMinor : BigInt(String(order.subtotalMinor));
     const coinUsedMinor = typeof order.coinUsedMinor === 'bigint' ? order.coinUsedMinor : BigInt(String(order.coinUsedMinor ?? 0));
@@ -592,6 +608,12 @@ export class PaymentsService {
       }
       if (order.status === 'PAID' || order.status === 'PARTIALLY_REFUNDED' || order.status === 'REFUND_PENDING' || order.status === 'REFUNDED') {
         return { status: order.status, accessGranted: order.status !== 'REFUNDED', message: 'Payment was already recorded; no duplicate entitlement or royalty was created.' };
+      }
+      if (!await holdCoins(tx, order.id)) {
+        const failureReason = 'Payment captured, but the coins for this order were already spent elsewhere. Admin refund review is required.';
+        await tx.commerceOrder.update({ where: { id: order.id }, data: { status: 'PAID', paidAt: new Date(), failureReason } });
+        await this.writeAudit(tx, null, 'PAYMENT_CAPTURED_REVIEW_REQUIRED', 'CommerceOrder', order.id, { paymentId: payment.id, failureReason });
+        return { status: 'PAID', accessGranted: false, message: 'Payment was captured, but the coins for this order are no longer available. FOLIO has flagged it for refund review.' };
       }
       const item = order.items[0];
       if (!item || order.items.length !== 1) throw new ConflictException('FOLIO currently supports one publication per checkout order.');
@@ -684,10 +706,7 @@ export class PaymentsService {
         await this.prisma.paymentAttempt.updateMany({ where: { id: raced.id, status: { in: ['CREATED', 'AUTHORIZED', 'FAILED'] } }, data: { status: 'FAILED', failureCode: payment.error_code, failureDescription: payment.error_description?.slice(0, 500) } });
       }
     }
-    await this.prisma.$transaction(async (tx) => {
-      await tx.commerceOrder.update({ where: { id: order.id }, data: { failureReason: 'Payment failed. Coins reserved for this order are being released.' } });
-      await releaseCoins(tx, order.id);
-    }).catch(() => undefined);
+    // Coins stay held: this order can still be paid at its discounted amount. releaseStaleCoins returns them later.
     // Keep the commerce order open: Razorpay documents late-authorisation transitions after a failed-looking payment.
     // A failed attempt must not close an order that may still become authorised/captured later.
   }
@@ -728,7 +747,8 @@ export class PaymentsService {
       for (const item of refund.order.items) {
         const royalty = await tx.royalty.findUnique({ where: { orderItemId: item.id } });
         if (royalty) {
-          const allocatedRefund = refunded > royalty.grossMinor ? royalty.grossMinor : refunded;
+          // Scale by the cash actually captured, which is below the list price when coins were used.
+          const allocatedRefund = full ? royalty.grossMinor : (royalty.grossMinor * refunded) / captured.amountMinor;
           const netMinor = proportionalNet(item.authorEarningsMinor, allocatedRefund, item.unitPriceMinor);
           await tx.royalty.update({ where: { id: royalty.id }, data: { refundedMinor: allocatedRefund, netMinor, status: full ? 'REVERSED' : royalty.status } });
         }

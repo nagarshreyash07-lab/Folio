@@ -11,9 +11,14 @@ async function bootstrap() {
   let stopping = false;
   process.once('SIGINT', () => { stopping = true; });
   process.once('SIGTERM', () => { stopping = true; });
+  let nextCoinSweep = 0;
   try {
     while (!stopping) {
       try {
+        if (Date.now() >= nextCoinSweep) {
+          nextCoinSweep = Date.now() + 5 * 60 * 1000;
+          await payments.releaseStaleCoins();
+        }
         const processed = await payments.processNextWebhookEvent();
         if (!processed) await sleep(1000);
       } catch (error) {

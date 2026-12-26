@@ -208,6 +208,8 @@ export class LicenceService {
       if (!licence.documents.some((document) => document.status === DocumentStatus.CLEAN)) {
         throw new BadRequestException('At least one malware-scanned, clean evidence document is required before submission.');
       }
+      // Metadata is locked after submission, so a missing price could never be added later.
+      if (licence.publication.priceMinor === null) throw new BadRequestException('Set a price for this book (0 for free) on its Publications page before submitting.');
       this.validateStoredRights(licence.rights, licence.publication.priceMinor);
       this.validateValidityWindow(licence.validFrom, licence.expiresAt, new Date());
 
@@ -428,6 +430,28 @@ export class LicenceService {
     if (document.status !== DocumentStatus.CLEAN) throw new ConflictException('Only malware-scanned evidence can be inspected.');
     const body = await this.storage.getProtectedObject(document.storageKey);
     return { body, contentType: document.detectedMime, filename: document.originalName };
+  }
+
+  async getReviewManuscript(reviewerId: string, licenceId: string) {
+    const record = await this.prisma.licenceRecord.findUnique({
+      where: { id: licenceId },
+      select: {
+        status: true, reviewerId: true, rightsHolderId: true, publicationVersionId: true,
+        publication: { select: { creatorId: true } },
+      },
+    });
+    if (!record || record.status !== LicenceStatus.UNDER_REVIEW || record.reviewerId !== reviewerId || !record.publicationVersionId) {
+      throw new NotFoundException('Claim this application before opening its manuscript.');
+    }
+    this.assertNoReviewConflict(reviewerId, record.rightsHolderId, record.publication.creatorId);
+    const version = await this.prisma.publicationVersion.findUnique({
+      where: { id: record.publicationVersionId },
+      select: { originalFile: { select: { storageKey: true, detectedMime: true, status: true } } },
+    });
+    if (!version || version.originalFile.status !== DocumentStatus.CLEAN) throw new ConflictException('Only a malware-scanned manuscript can be opened.');
+    const body = await this.storage.getProtectedObject(version.originalFile.storageKey);
+    await this.prisma.$transaction((tx) => this.writeAudit(tx, reviewerId, 'MANUSCRIPT_REVIEW_DOWNLOADED', 'LicenceRecord', licenceId, {}));
+    return { body, contentType: version.originalFile.detectedMime };
   }
 
   private validateDeclaration(dto: {

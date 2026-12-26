@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, extname, win32 } from 'node:path';
 import { PrismaService } from '../database/prisma.service';
@@ -169,6 +169,36 @@ export class ManuscriptService {
     });
     if (!publication) throw new NotFoundException('Manuscript not found.');
     return publication;
+  }
+
+  /** Re-runs the scanner on a quarantined file, e.g. one uploaded while ClamAV was not running. */
+  async rescan(userId: string, publicationId: string) {
+    const version = await this.prisma.publicationVersion.findFirst({
+      where: { publicationId, publication: { creatorId: userId } },
+      orderBy: { versionNumber: 'desc' },
+      select: { originalFile: { select: { id: true, status: true, storageKey: true, checksumSha256: true } } },
+    });
+    if (!version) throw new NotFoundException('Manuscript not found.');
+    const file = version.originalFile;
+    if (file.status !== 'UPLOADED' && file.status !== 'FAILED') throw new ConflictException('This file does not need another scan.');
+
+    const buffer = await this.storage.getProtectedObject(file.storageKey);
+    let scan: 'CLEAN' | 'INFECTED' | 'UNAVAILABLE';
+    try { scan = await this.scanner.scan(buffer); }
+    catch (error) {
+      this.logger.error(`Rescan failed for file ${file.id}: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('The virus scanner did not respond. It may still be starting; try again in a few minutes.');
+    }
+    if (scan === 'UNAVAILABLE') throw new ServiceUnavailableException('No virus scanner is configured. Set CLAMAV_HOST and start ClamAV.');
+    if (scan === 'INFECTED') {
+      await this.prisma.publicationFile.update({ where: { id: file.id }, data: { status: 'INFECTED' } });
+      return { status: 'INFECTED', message: 'Malware was detected. This file cannot be submitted.' };
+    }
+    const cleanKey = `originals/${randomUUID()}${extname(file.storageKey)}`;
+    await this.storage.promoteQuarantinedObject(file.storageKey, cleanKey, file.checksumSha256, false);
+    await this.prisma.publicationFile.update({ where: { id: file.id }, data: { status: 'CLEAN', storageKey: cleanKey } });
+    await this.storage.deleteObject(file.storageKey).catch((error: Error) => this.logger.error(`Quarantine cleanup failed: ${error.message}`));
+    return { status: 'CLEAN', message: 'Scan passed. You can now apply for rights.' };
   }
 
   private sanitiseFilename(value: string): string {

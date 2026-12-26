@@ -35,7 +35,8 @@ export default function AuthorLicencesPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const cleanManuscripts = useMemo(() => manuscripts.filter((item) => item.versions[0]?.originalFile.status === 'CLEAN'), [manuscripts]);
+  const cleanManuscripts = useMemo(() => manuscripts.filter((item) => item.versions[0]?.originalFile.status === 'CLEAN' && ['DRAFT', 'REJECTED'].includes(item.status)), [manuscripts]);
+  const unscanned = manuscripts.filter((item) => ['UPLOADED', 'FAILED'].includes(item.versions[0]?.originalFile.status ?? ''));
 
   async function loadApplications() {
     try { setApplications(await apiRequest<LicenceApplication[]>('/licences/me')); }
@@ -46,7 +47,7 @@ export default function AuthorLicencesPage() {
     void Promise.all([
       apiRequest<Manuscript[]>('/manuscripts/me').then((items) => {
         setManuscripts(items);
-        const firstClean = items.find((item) => item.versions[0]?.originalFile.status === 'CLEAN');
+        const firstClean = items.find((item) => item.versions[0]?.originalFile.status === 'CLEAN' && ['DRAFT', 'REJECTED'].includes(item.status));
         if (firstClean) setPublicationId(firstClean.id);
       }),
       loadApplications(),
@@ -108,11 +109,12 @@ export default function AuthorLicencesPage() {
 
   return (
     <main className="dashboard-shell">
-      <header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/author">Workspace</Link><Link href="/author/manuscripts">Manuscripts</Link><Link href="/account">Account</Link></nav></header>
       <section className="dashboard-intro"><div className="eyebrow">Rights declaration and evidence</div><h1 className="auth-title">Show FOLIO what rights you hold.</h1><p className="auth-copy">A manuscript upload does not establish copyright ownership. Declare each permission explicitly and attach supporting evidence. Human review is required before the publication can be approved.</p></section>
       <form className="dashboard-panel licence-form" onSubmit={submit}>
         <h2>Publication and rights-holder</h2>
-        <label>Clean manuscript<select value={publicationId} onChange={(event) => setPublicationId(event.target.value)} required disabled={Boolean(draftId)}><option value="">Choose a manuscript</option>{cleanManuscripts.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><small>Only manuscripts with a completed clean malware scan are eligible.</small></label>
+        <label>Clean manuscript<select value={publicationId} onChange={(event) => setPublicationId(event.target.value)} required disabled={Boolean(draftId)}><option value="">Choose a manuscript</option>{cleanManuscripts.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select><small>Only manuscripts with a clean malware scan that are not already submitted are listed.</small></label>
+        {unscanned.length > 0 && <p className="form-note">{unscanned.length} manuscript(s) still need a virus scan. <Link href="/author/manuscripts">Scan them here</Link>.</p>}
+        {publicationId && <p className="form-note">Before submitting, <Link href={`/author/publications/${publicationId}`}>set the price</Link> (0 for free). Books can only be published with worldwide rights.</p>}
         <div className="dashboard-grid">
           <label>Licence / rights basis<input value={licenceType} onChange={(event) => setLicenceType(event.target.value)} maxLength={100} required /></label>
           <label>Rights-holder name<input value={rightsHolderName} onChange={(event) => setRightsHolderName(event.target.value)} minLength={2} maxLength={160} required /></label>

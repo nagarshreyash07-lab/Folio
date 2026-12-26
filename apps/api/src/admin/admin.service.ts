@@ -74,6 +74,30 @@ export class AdminService {
     return { id: updated.id, email: updated.email, status: updated.status };
   }
 
+  async setAdministrator(actorId: string, targetId: string, admin: boolean) {
+    if (actorId === targetId) throw new ForbiddenException('You cannot change your own administrator role.');
+    const target = await this.prisma.user.findUnique({ where: { id: targetId }, select: { status: true, emailVerifiedAt: true } });
+    if (!target) throw new NotFoundException('User not found.');
+    if (admin && (target.status !== 'ACTIVE' || !target.emailVerifiedAt)) throw new BadRequestException('Only an active, verified account can become an administrator.');
+    await this.prisma.$transaction(async (tx) => {
+      const role = await tx.role.upsert({ where: { name: 'ADMINISTRATOR' }, create: { name: 'ADMINISTRATOR', description: 'Platform operations administrator.' }, update: {}, select: { id: true } });
+      if (admin) await tx.userRole.upsert({ where: { userId_roleId: { userId: targetId, roleId: role.id } }, create: { userId: targetId, roleId: role.id }, update: {} });
+      else await tx.userRole.deleteMany({ where: { userId: targetId, roleId: role.id } });
+      const action = admin ? 'ADMIN_ROLE_GRANTED' : 'ADMIN_ROLE_REMOVED';
+      await tx.$queryRaw`
+  WITH lock_result AS MATERIALIZED (
+    SELECT pg_advisory_xact_lock(905032851)
+  )
+  SELECT 1::int AS locked FROM lock_result
+`;
+      const previous = await tx.auditLog.findFirst({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { entryHash: true } });
+      const event = { actorUserId: actorId, action, resourceType: 'User', resourceId: targetId, metadata: { admin } };
+      const entryHash = createHash('sha256').update(`${previous?.entryHash ?? ''}\n${JSON.stringify({ ...event, at: new Date().toISOString() })}`).digest('hex');
+      await tx.auditLog.create({ data: { ...event, previousHash: previous?.entryHash ?? null, entryHash } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return { id: targetId, admin };
+  }
+
   async audit(page = 1) {
     const p = Math.max(1, Math.min(500, Number(page) || 1));
     const [items, total] = await Promise.all([

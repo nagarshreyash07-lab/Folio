@@ -77,6 +77,14 @@ export class LicenceReviewController {
   @Get(':licenceId')
   detail(@Req() request: Request, @Param('licenceId') licenceId: string) { return this.licences.getReviewDetail(request.user!.id, licenceId); }
 
+  @Get(':licenceId/manuscript')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async manuscript(@Req() request: Request, @Param('licenceId') licenceId: string) {
+    const file = await this.licences.getReviewManuscript(request.user!.id, licenceId);
+    return new StreamableFile(file.body, { type: file.contentType, disposition: 'attachment' });
+  }
+
   @Post(':licenceId/claim')
   claim(@Req() request: Request, @Param('licenceId') licenceId: string) { return this.licences.claimReview(request.user!.id, licenceId); }
 

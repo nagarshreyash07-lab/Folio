@@ -29,10 +29,6 @@ export class PublicationController {
     return this.publications.updateMine(request.user!.id, id, dto);
   }
 
-  @Post(':publicationId/publish') publish(@Req() request: Request, @Param('publicationId') id: string) {
-    return this.publications.publish(request.user!.id, id);
-  }
-
   @Post(':publicationId/cover')
   @UseGuards(UploadRateLimitGuard)
   @UseInterceptors(FileInterceptor('cover', { storage: memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0, parts: 1 } }))
@@ -119,6 +115,10 @@ export class PublisherProfileController {
 @Roles('ADMINISTRATOR', 'SUPER_ADMINISTRATOR')
 export class PublicationAdminController {
   constructor(private readonly publications: PublicationService) {}
+  @Get('ready') ready() { return this.publications.listReadyToPublish(); }
+  @Post(':publicationId/publish') publish(@Req() request: Request, @Param('publicationId') id: string) {
+    return this.publications.publish(request.user!.id, id);
+  }
   @Post(':publicationId/feature') feature(@Req() request: Request, @Param('publicationId') id: string, @Body() dto: FeaturePublicationDto) {
     return this.publications.setFeatured(request.user!.id, id, dto.featured);
   }

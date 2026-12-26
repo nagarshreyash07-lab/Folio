@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Script from 'next/script';
 import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import CoinOption from '@/components/coin-option';
 
 type Listing = { id: string; title: string; slug: string | null; priceMinor: string; currency: string; expiresAt: string };
 type Checkout = { orderId: string; status: string; keyId?: string; providerOrderId?: string; amountMinor?: string; currency?: string };
@@ -17,6 +18,7 @@ export default function ExchangePage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const keys = useRef<Record<string, string>>({});
+  const coinMinor = useRef<string | undefined>(undefined);
 
   const load = () => apiRequest<Listing[]>('/transfers/listings').then(setListings).catch((err) => { setListings([]); setError(err instanceof Error ? err.message : 'Listings could not be loaded.'); });
   useEffect(() => { void load(); }, []);
@@ -28,7 +30,7 @@ export default function ExchangePage() {
       const Razorpay = window.Razorpay;
       if (!ready || !Razorpay) throw new Error('Secure checkout is still loading. Please try again.');
       keys.current[listing.id] ??= crypto.randomUUID();
-      const checkout = await apiRequest<Checkout>('/payments/resale-checkout', { method: 'POST', body: JSON.stringify({ listingId: listing.id, idempotencyKey: keys.current[listing.id] }) });
+      const checkout = await apiRequest<Checkout>('/payments/resale-checkout', { method: 'POST', body: JSON.stringify({ listingId: listing.id, idempotencyKey: keys.current[listing.id], coinMinor: coinMinor.current }) });
       if (checkout.status === 'PAID') { setMessage('This order is already paid. Check your library.'); setBusy(''); return; }
       if (!checkout.keyId || !checkout.providerOrderId) throw new Error('A valid checkout session was not received.');
       new Razorpay({
@@ -49,10 +51,10 @@ export default function ExchangePage() {
 
   return <main className="dashboard-shell"><aside className="resale-note"><strong>Resale listings</strong><p>These books are offered by readers, not sold new. After payment is confirmed, access moves to your account and the seller loses it.</p><Link className="secondary" href="/catalogue">Browse original editions</Link></aside>
     <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" onReady={() => setReady(true)} onError={() => setError('Secure checkout could not be loaded.')} />
-    <header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/catalogue">Discover</Link><Link href="/library">Library</Link></nav></header>
     <section className="dashboard-intro"><div className="eyebrow">Exchange</div><h1 className="auth-title">Resale copies.</h1><p className="auth-copy">Licensed e-books offered by other readers. Ownership moves to you once payment is confirmed.</p></section>
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p className="form-note" role="status">{message}</p>}
+    <CoinOption onChange={(value) => { coinMinor.current = value; keys.current = {}; }} />
     {listings === null ? <p className="form-note">Loading listings…</p>
       : listings.length === 0 ? <section className="dashboard-panel library-empty"><h2>No copies are listed.</h2><p>Check back later, or browse the catalogue.</p><Link className="primary" href="/catalogue">Explore publications</Link></section>
       : <section className="library-list">{listings.map((listing) => <article className="dashboard-panel" key={listing.id}>

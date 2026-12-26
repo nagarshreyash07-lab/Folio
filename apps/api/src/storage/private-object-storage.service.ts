@@ -49,7 +49,7 @@ export class PrivateObjectStorageService {
     }
   }
 
-  async promoteQuarantinedObject(sourceKey: string, cleanKey: string, sha256: string): Promise<void> {
+  async promoteQuarantinedObject(sourceKey: string, cleanKey: string, sha256: string, deleteSource = true): Promise<void> {
     await this.client.send(new CopyObjectCommand({
       Bucket: this.bucket,
       Key: cleanKey,
@@ -61,7 +61,7 @@ export class PrivateObjectStorageService {
       Metadata: { sha256, state: 'clean' },
       ServerSideEncryption: process.env.S3_SERVER_SIDE_ENCRYPTION === 'true' ? 'AES256' : undefined,
     }));
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: sourceKey }));
+    if (deleteSource) await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: sourceKey }));
   }
 
   async getProtectedObject(key: string): Promise<Buffer> {

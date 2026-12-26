@@ -44,7 +44,7 @@ export class EmailDeliveryService {
     const webUrl = (process.env.WEB_URL ?? 'http://localhost:3000').replace(/\/$/, '');
     const link = `${webUrl}/verify-email?token=${encodeURIComponent(token)}`;
     if (process.env.NODE_ENV !== 'production' && (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL)) {
-      this.logger.warn(`[FOLIO DEV EMAIL VERIFICATION] ${to}: ${token}`);
+      this.logger.warn(`[FOLIO DEV EMAIL VERIFICATION] ${to}: ${link}`);
       return true;
     }
     return this.send(to, 'Verify your FOLIO email address', `Verify your email address by opening this link:\n\n${link}\n\nThis link expires in 24 hours. If you did not create this account, ignore this message.`);

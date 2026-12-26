@@ -1,5 +1,9 @@
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -22,7 +26,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       : Array.isArray(payload?.message)
         ? payload.message.join(' ')
         : `Request failed (${response.status}).`;
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   return payload as T;
 }

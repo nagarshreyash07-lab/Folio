@@ -1,5 +1,5 @@
 import { rewardMinor } from './buyer-reward';
-import { redeemableMinor } from './coin-redemption';
+import { holdCoins, redeemableMinor, releaseCoins, reserveCoins } from './coin-redemption';
 import { allocate } from './resale-policy';
 import { postEntry } from './wallet-ledger';
 
@@ -43,5 +43,26 @@ describe('resale policy and coins', () => {
     const { tx } = fakeTx();
     await postEntry(tx, entry);
     await expect(postEntry(tx, { ...entry, amountMinor: -600n, idempotencyKey: 'k2' })).rejects.toThrow('Insufficient');
+  });
+  it('returns coins once, and takes them again if an expired order is paid', async () => {
+    const { tx, rows } = fakeTx();
+    const balance = () => rows.reduce((sum, row) => sum + row.amountMinor, 0n);
+    await postEntry(tx, entry);
+    await reserveCoins(tx, 'u1', 'o1', 500n);
+    await releaseCoins(tx, 'o1');
+    await releaseCoins(tx, 'o1');
+    expect(balance()).toBe(500n);
+    expect(await holdCoins(tx, 'o1')).toBe(true);
+    expect(balance()).toBe(0n);
+    await releaseCoins(tx, 'o1');
+    expect(balance()).toBe(500n);
+  });
+  it('refuses the discount when expired coins were spent elsewhere', async () => {
+    const { tx } = fakeTx();
+    await postEntry(tx, entry);
+    await reserveCoins(tx, 'u1', 'o1', 500n);
+    await releaseCoins(tx, 'o1');
+    await reserveCoins(tx, 'u1', 'o2', 500n);
+    expect(await holdCoins(tx, 'o1')).toBe(false);
   });
 });

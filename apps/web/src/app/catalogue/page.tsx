@@ -47,7 +47,6 @@ export default function CataloguePage() {
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void load(1); }
 
   return <main className="dashboard-shell">
-    <header className="dashboard-top"><Link className="brand" href="/">FOLIO</Link><nav><Link href="/author">Publish</Link><Link href="/login">Sign in</Link></nav></header>
     <section className="dashboard-intro"><div className="eyebrow">The FOLIO catalogue</div><h1 className="auth-title">Ideas worth keeping.</h1><p className="auth-copy">Discover publications whose distribution rights have passed FOLIO&apos;s review process. Original manuscripts remain private.</p></section>
     <form className="catalogue-filters" onSubmit={submit}>
       <label className="catalogue-search">Search publications<input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Title, author or topic" maxLength={100}/></label>

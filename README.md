@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # FOLIO
 
 **Read. Publish. Exchange. Grow.**
@@ -160,6 +159,4 @@ Users assigned the `ADMINISTRATOR` or `SUPER_ADMINISTRATOR` role can open `/admi
 Phase 14 adds multi-stage container recipes, a production Compose topology with Caddy TLS termination, PostgreSQL/Redis/MinIO/ClamAV, supervised API workers, CI validation, environment preflight and PostgreSQL backup/restore scripts. Read [`docs/PRODUCTION_HARDENING_DEPLOYMENT.md`](docs/PRODUCTION_HARDENING_DEPLOYMENT.md) before using these files. The repository still has no committed pnpm lockfile or clean initial database baseline, and the container stack has not been run here. **Do not deploy publicly or accept real user content/payments yet.**
 
 > Current status and deployment steps: docs/RELEASE_REPORT.md (verdict: NOT READY).
-=======
 # Folio
->>>>>>> origin/main

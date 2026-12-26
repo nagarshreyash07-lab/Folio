@@ -42,7 +42,7 @@ The public API never selects or serializes original storage keys, bucket names, 
 - `PATCH /api/v1/publications/:publicationId`
 - `POST /api/v1/publications/:publicationId/cover`
 - `GET /api/v1/publications/:publicationId/cover` (owner-only private cover preview)
-- `POST /api/v1/publications/:publicationId/publish`
+- `POST /api/v1/admin/publications/:publicationId/publish` (administrators only)
 
 ### Public
 

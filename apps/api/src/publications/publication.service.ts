@@ -180,16 +180,24 @@ export class PublicationService {
     }
   }
 
-  async publish(userId: string, publicationId: string) {
+  async listReadyToPublish() {
+    return this.prisma.publication.findMany({
+      where: { status: 'APPROVED' }, orderBy: { updatedAt: 'asc' }, take: 100,
+      select: { id: true, title: true, creator: { select: { email: true } } },
+    });
+  }
+
+  async publish(actorId: string, publicationId: string) {
     return this.prisma.$transaction(async (tx) => {
       const publication = await tx.publication.findFirst({
-        where: { id: publicationId, creatorId: userId, status: 'APPROVED' },
+        where: { id: publicationId, status: 'APPROVED' },
         select: {
-          id: true, title: true, priceMinor: true, currency: true,
+          id: true, creatorId: true, title: true, priceMinor: true, currency: true,
           versions: { orderBy: { versionNumber: 'desc' }, take: 1, select: { id: true, originalFile: { select: { status: true } } } },
         },
       });
-      if (!publication) throw new NotFoundException('An approved publication owned by your account was not found.');
+      if (!publication) throw new NotFoundException('No approved publication was found.');
+      if (publication.creatorId === actorId) throw new ForbiddenException('Conflict of interest: you cannot publish your own book.');
       const version = publication.versions[0];
       if (!version || version.originalFile.status !== 'CLEAN') throw new ConflictException('The current manuscript version is not clean and cannot be published.');
       if (publication.priceMinor === null) throw new BadRequestException('Set an explicit price before publishing. Use zero for a free publication.');
@@ -217,7 +225,7 @@ export class PublicationService {
       }
 
       const changed = await tx.publication.updateMany({
-        where: { id: publicationId, creatorId: userId, status: 'APPROVED' },
+        where: { id: publicationId, status: 'APPROVED' },
         data: {
           status: 'PUBLISHED', publishedAt: now,
           publishedVersionId: version.id, publishedLicenceId: licence.id,
@@ -229,7 +237,7 @@ export class PublicationService {
         create: { publicationId, publicationVersionId: version.id },
         update: { status: 'QUEUED', attempts: 0, lockedAt: null, lastError: null },
       });
-      await this.writeAudit(tx, userId, 'PUBLICATION_PUBLISHED', 'Publication', publicationId, { versionId: version.id, licenceId: licence.id, readerAssetJobQueued: true });
+      await this.writeAudit(tx, actorId, 'PUBLICATION_PUBLISHED', 'Publication', publicationId, { versionId: version.id, licenceId: licence.id, readerAssetJobQueued: true });
       return { id: publicationId, title: publication.title, status: 'PUBLISHED', publishedAt: now.toISOString(), message: 'Publication is now listed in the public catalogue.' };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }

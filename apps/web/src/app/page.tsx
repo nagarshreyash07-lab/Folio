@@ -1,16 +1,14 @@
+import HomeActions from '@/components/home-actions';
+
 const pillars = ['Verified publishing rights', 'Protected in-platform reading', 'A personal digital library', 'Creator-first publishing'];
 
 export default function HomePage() {
   return <main className="shell pixel-home">
-    <header className="topbar">
-      <a className="brand" href="/" aria-label="Folio home">FOLIO</a>
-      <nav className="nav" aria-label="Main navigation"><a href="/catalogue">Discover</a><a href="#publish">Publish</a><a href="#about">About</a><a href="/wallet">Wallet</a><a href="/login">Sign in</a><a href="/register">Join FOLIO</a></nav>
-    </header>
     <section className="hero" id="about">
       <div className="eyebrow">An independent knowledge ecosystem</div>
       <h1>Knowledge should circulate.</h1>
       <p>Discover ideas, publish your work and build a library that stays with you. FOLIO is being built around verified publishing rights, protected reading and a fairer relationship between creators and readers.</p>
-      <div className="actions"><a className="primary" href="/catalogue">Explore publications</a><a className="secondary" href="#publish">For creators</a></div>
+      <HomeActions />
     </section>
     <img className="shelf" src="/pixel/bookshelf.svg" alt="" />
     <section className="section" id="discover">

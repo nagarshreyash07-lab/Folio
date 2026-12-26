@@ -43,7 +43,16 @@ services:
     volumes:
       - folio_minio:/data
 
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - folio_clamav:/var/lib/clamav
+
 volumes:
+  folio_clamav:
   folio_postgres:
   folio_redis:
   folio_minio:
