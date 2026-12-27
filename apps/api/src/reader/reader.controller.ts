@@ -6,9 +6,6 @@ import { SessionGuard } from '../auth/session.guard';
 import { ReaderService } from './reader.service';
 import { StartReadingSessionDto } from './dto/start-reading-session.dto';
 import { UpdateReadingProgressDto } from './dto/update-reading-progress.dto';
-import { CreateBookmarkDto } from './dto/create-bookmark.dto';
-import { CreateHighlightDto } from './dto/create-highlight.dto';
-import { CreateReadingNoteDto } from './dto/create-reading-note.dto';
 import { ReaderRateLimitGuard } from './reader-rate-limit.guard';
 
 @Controller('reader')
@@ -54,30 +51,6 @@ export class ReaderController {
   @UseGuards(ReaderRateLimitGuard)
   progress(@Req() request: Request, @Param('sessionId') sessionId: string, @Headers('x-folio-reader-token') token: string | undefined, @Body() dto: UpdateReadingProgressDto) {
     return this.reader.updateProgress(request.user!.id, request.sessionId!, sessionId, token, dto);
-  }
-
-  @Get('sessions/:sessionId/annotations')
-  @UseGuards(ReaderRateLimitGuard)
-  annotations(@Req() request: Request, @Param('sessionId') sessionId: string, @Headers('x-folio-reader-token') token: string | undefined) {
-    return this.reader.getAnnotations(request.user!.id, request.sessionId!, sessionId, token);
-  }
-
-  @Post('sessions/:sessionId/bookmarks')
-  @UseGuards(ReaderRateLimitGuard)
-  bookmark(@Req() request: Request, @Param('sessionId') sessionId: string, @Headers('x-folio-reader-token') token: string | undefined, @Body() dto: CreateBookmarkDto) {
-    return this.reader.createBookmark(request.user!.id, request.sessionId!, sessionId, token, dto);
-  }
-
-  @Post('sessions/:sessionId/highlights')
-  @UseGuards(ReaderRateLimitGuard)
-  highlight(@Req() request: Request, @Param('sessionId') sessionId: string, @Headers('x-folio-reader-token') token: string | undefined, @Body() dto: CreateHighlightDto) {
-    return this.reader.createHighlight(request.user!.id, request.sessionId!, sessionId, token, dto);
-  }
-
-  @Post('sessions/:sessionId/notes')
-  @UseGuards(ReaderRateLimitGuard)
-  note(@Req() request: Request, @Param('sessionId') sessionId: string, @Headers('x-folio-reader-token') token: string | undefined, @Body() dto: CreateReadingNoteDto) {
-    return this.reader.createNote(request.user!.id, request.sessionId!, sessionId, token, dto);
   }
 
   private context(request: Request) {

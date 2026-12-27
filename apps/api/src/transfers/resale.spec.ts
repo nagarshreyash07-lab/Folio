@@ -15,7 +15,7 @@ function fakeDb(seed: Record<string, any[]>) {
       updateMany: async ({ where, data }: any) => { const hit = rows.filter((r) => matches(r, where)); hit.forEach((r) => Object.assign(r, data)); return { count: hit.length }; },
     };
   };
-  return new Proxy({ seed } as any, { get: (t, k: string) => (k === 'seed' ? t.seed : table(k)) });
+  return new Proxy({ seed } as any, { get: (t, k: string) => (k === 'seed' ? t.seed : k === '$executeRaw' ? async () => 0 : table(k)) });
 }
 
 function world() {
@@ -56,10 +56,18 @@ describe('settleResale', () => {
     expect(owner(db, 'seller').status).toBe('TRANSFERRED');
     expect(owner(db, 'buyer').status).toBe('ACTIVE');
     expect(db.seed.readingSession[0].revokedAt !== null).toBe(true);
-    expect(db.seed.transferSettlement[0].status).toBe('HELD');
+    expect(db.seed.transferSettlement[0].status).toBe('PAID');
     expect(db.seed.royalty[0].netMinor).toBe(1500n);
     expect(db.seed.notification.length).toBe(3);
   });
+  it('credits the seller and buyer in coins and keeps the author to the royalty', async () => {
+    const split = splitResale(50000n, { authorRoyaltyBps: 4000, platformFeeBps: 500, sellerShareBps: 4000, buyerRewardBps: 1000 });
+    expect(split).toEqual({ authorRoyaltyMinor: 20000n, platformFeeMinor: 5000n, sellerProceedsMinor: 20000n, buyerRewardMinor: 5000n });
+    const db = world();
+    await settleResale(db, { ...order, item: { ...order.item, buyerRewardMinor: 1000n } }, 'pay');
+    expect(db.seed.walletEntry.map((e: any) => e.userId).sort()).toEqual(['buyer', 'seller']);
+  });
+
   it('does not transfer twice when the same payment is replayed', async () => {
     const db = world();
     await settleResale(db, order, 'pay');

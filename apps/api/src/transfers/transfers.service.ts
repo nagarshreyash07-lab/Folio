@@ -1,3 +1,5 @@
+import { getSplits } from '../payments/split-settings';
+import { randomBytes } from 'node:crypto';
 import { latestPolicy, platformRules, policyError, royaltyFor } from './policy-store';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -27,7 +29,13 @@ export class TransfersService {
 
   async myListings(userId: string) {
     const rows = await (this.prisma as any).transferListing.findMany({ where: { sellerUserId: userId, status: { in: ['LISTED', 'AWAITING_PAYMENT'] }, expiresAt: { gt: new Date() } }, take: 100 });
-    return rows.map((x: any) => ({ id: x.id, entitlementId: x.entitlementId, status: x.status, priceMinor: x.askingPriceMinor.toString() }));
+    return rows.map((x: any) => ({ id: x.id, entitlementId: x.entitlementId, status: x.status, priceMinor: x.askingPriceMinor.toString(), couponCode: x.couponCode }));
+  }
+
+  async byCoupon(code: string) {
+    const x = await (this.prisma as any).transferListing.findFirst({ where: { couponCode: code.trim().toUpperCase(), status: 'LISTED', expiresAt: { gt: new Date() } }, include: { publication: { select: { title: true } } } });
+    if (!x) throw new NotFoundException('That coupon code is not valid any more.');
+    return { id: x.id, title: x.publication.title, priceMinor: x.askingPriceMinor.toString() };
   }
 
   async createListing(userId: string, entitlementId: string, priceMinor: string) {
@@ -46,7 +54,7 @@ export class TransfersService {
       await (tx as any).transferListing.updateMany({ where: { entitlementId, status: { in: ['LISTED', 'REQUESTED', 'AWAITING_PAYMENT'] }, expiresAt: { lte: now } }, data: { status: 'EXPIRED', reservedUntil: null } });
       const existing = await (tx as any).transferListing.findFirst({ where: { entitlementId, status: { in: ['LISTED', 'REQUESTED', 'AWAITING_PAYMENT'] } } });
       if (existing) throw new ConflictException('This entitlement already has an active transfer listing.');
-      const listing = await (tx as any).transferListing.create({ data: { entitlementId, sellerUserId: userId, publicationId: p.id, askingPriceMinor: BigInt(priceMinor), currency: p.currency ?? 'INR', expiresAt: new Date(Date.now() + 7 * 86400000) } });
+      const listing = await (tx as any).transferListing.create({ data: { couponCode: randomBytes(6).toString('hex').toUpperCase(), entitlementId, sellerUserId: userId, publicationId: p.id, askingPriceMinor: BigInt(priceMinor), currency: p.currency ?? 'INR', expiresAt: new Date(Date.now() + 7 * 86400000) } });
       await tx.entitlementHistory.create({ data: { entitlementId, actorUserId: userId, action: 'TRANSFER_LISTED', reason: 'Owner created a resale listing.', metadata: { listingId: listing.id } } });
       return { id: listing.id, status: listing.status, expiresAt: listing.expiresAt };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -79,7 +87,7 @@ export class TransfersService {
   async getPolicy(userId: string, publicationId: string) {
     if (!(await this.prisma.publication.findFirst({ where: { id: publicationId, creatorId: userId } }))) throw new ForbiddenException('Only the author can view this policy.');
     const p = await latestPolicy(this.prisma, publicationId);
-    return { platformFeeBps: resaleConfig(process.env)?.platformFeeBps ?? null, buyerRewardBps: Number(process.env.FOLIO_RESALE_BUYER_REWARD_BPS) || 0, policy: p && { version: p.version, enabled: p.enabled, fixedPriceMinor: p.fixedPriceMinor?.toString() ?? null, minPriceMinor: p.minPriceMinor.toString(), maxPriceMinor: p.maxPriceMinor.toString(), authorRoyaltyBps: p.authorRoyaltyBps } };
+    return { split: getSplits(), policy: p && { version: p.version, enabled: p.enabled, fixedPriceMinor: p.fixedPriceMinor?.toString() ?? null, minPriceMinor: p.minPriceMinor.toString(), maxPriceMinor: p.maxPriceMinor.toString(), authorRoyaltyBps: p.authorRoyaltyBps } };
   }
 
   async history(userId: string) {

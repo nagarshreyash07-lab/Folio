@@ -1,4 +1,4 @@
-import { rewardMinor } from './buyer-reward';
+import { reverseReward, rewardMinor } from './buyer-reward';
 import { holdCoins, redeemableMinor, releaseCoins, reserveCoins } from './coin-redemption';
 import { allocate } from './resale-policy';
 import { postEntry } from './wallet-ledger';
@@ -14,6 +14,7 @@ function fakeTx() {
       findUnique: async ({ where }: any) => rows.find((r) => r.idempotencyKey === where.idempotencyKey) ?? null,
       aggregate: async ({ where }: any) => ({ _sum: { amountMinor: rows.filter((r) => r.userId === where.userId && r.category === where.category).reduce((a, r) => a + r.amountMinor, 0n) } }),
       create: async ({ data }: any) => { rows.push(data); return data; },
+      findMany: async ({ where }: any) => rows.filter((r) => r.idempotencyKey.startsWith(where.idempotencyKey.startsWith)),
     },
   } as any };
 }
@@ -64,5 +65,32 @@ describe('resale policy and coins', () => {
     await releaseCoins(tx, 'o1');
     await reserveCoins(tx, 'u1', 'o2', 500n);
     expect(await holdCoins(tx, 'o1')).toBe(false);
+  });
+  it('takes seller coins back in proportion to partial refunds, once', async () => {
+    const { tx, rows } = fakeTx();
+    const balance = () => rows.reduce((sum, row) => sum + row.amountMinor, 0n);
+    await postEntry(tx, { ...entry, amountMinor: 400n, idempotencyKey: 'seller:o1' });
+    await reverseReward(tx, 'o1', 'seller', 250n, 1000n);
+    await reverseReward(tx, 'o1', 'seller', 250n, 1000n);
+    expect(balance()).toBe(300n);
+    await reverseReward(tx, 'o1', 'seller', 1000n, 1000n);
+    expect(balance()).toBe(0n);
+  });
+  it('reports coins that were already spent', async () => {
+    const { tx } = fakeTx();
+    await postEntry(tx, { ...entry, amountMinor: 400n, idempotencyKey: 'reward:o1' });
+    await reserveCoins(tx, 'u1', 'o2', 300n);
+    expect(await reverseReward(tx, 'o1', 'reward', 1000n, 1000n)).toBe(300n);
+  });
+});
+
+describe('checkout without coins', () => {
+  it('reserves nothing and does not throw', async () => {
+    const findUnique = jest.fn(); const create = jest.fn();
+    await expect(reserveCoins({ walletEntry: { findUnique, create } } as any, 'u1', 'o0', 0n)).resolves.toBeUndefined();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('still refuses a negative amount', async () => {
+    await expect(reserveCoins({} as any, 'u1', 'o0', -1n)).rejects.toThrow('negative');
   });
 });

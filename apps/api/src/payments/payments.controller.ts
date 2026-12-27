@@ -1,3 +1,4 @@
+import { UserRateLimit } from '../security/user-rate-limit.guard';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
 import type { Request } from 'express';
@@ -20,6 +21,7 @@ class ResaleCheckoutDto {
   @Matches(/^[0-9]+$/)
   coinMinor?: string;
 }
+class GiftDto { @IsUUID() connectionId!: string; @IsUUID() publicationId!: string; @IsUUID() idempotencyKey!: string; }
 class SellerPaidDto { @IsString() @Length(3, 120) externalReference!: string; }
 
 type WebhookRequest = Request & { rawBody?: Buffer };
@@ -30,11 +32,25 @@ export class PaymentAccountController {
   constructor(private readonly payments: PaymentsService) {}
 
   @Post('checkout')
+  @UseGuards(UserRateLimit('checkout', 20, 600))
   checkout(@Req() request: Request, @Body() dto: CreateCheckoutDto) {
     return this.payments.createCheckout(request.user!.id, dto);
   }
 
+  @Post('orders/:orderId/sync')
+  @UseGuards(UserRateLimit('order-sync', 30, 600))
+  sync(@Req() request: Request, @Param('orderId', ParseUUIDPipe) orderId: string) {
+    return this.payments.syncOrder(request.user!.id, orderId);
+  }
+
+  @Post('gifts')
+  @UseGuards(UserRateLimit('gift', 10, 600))
+  gift(@Req() request: Request, @Body() dto: GiftDto) {
+    return this.payments.giftWithCoins(request.user!.id, dto.connectionId, dto.publicationId, dto.idempotencyKey);
+  }
+
   @Post('resale-checkout')
+  @UseGuards(UserRateLimit('checkout', 20, 600))
   resaleCheckout(@Req() request: Request, @Body() dto: ResaleCheckoutDto) {
     return this.payments.createResaleCheckout(request.user!.id, dto.listingId, dto.idempotencyKey, dto.coinMinor);
   }
@@ -46,6 +62,9 @@ export class PaymentAccountController {
 
   @Get('orders')
   orders(@Req() request: Request) { return this.payments.getMyOrders(request.user!.id); }
+
+  @Get('my-gifts')
+  myGifts(@Req() request: Request) { return this.payments.getMyGifts(request.user!.id); }
 
   @Get('earnings')
   earnings(@Req() request: Request) { return this.payments.getAuthorEarnings(request.user!.id); }
@@ -81,6 +100,17 @@ export class AdminFinanceController {
   @Post('finance/webhooks/:eventId/retry')
   retryWebhook(@Req() request: Request, @Param('eventId', new ParseUUIDPipe()) id: string, @Body() dto: ReviewReasonDto) {
     return this.payments.retryWebhookEvent(request.user!.id, id, dto.reason);
+  }
+
+  @Get('finance/orders')
+  refundableOrders() { return this.payments.listRefundableOrders(); }
+
+  @Get('payments/gifts')
+  gifts() { return this.payments.listGifts(); }
+
+  @Post('payments/gifts/:orderId/reverse')
+  reverseGift(@Req() request: Request, @Param('orderId', new ParseUUIDPipe()) orderId: string, @Body() dto: ReviewReasonDto) {
+    return this.payments.reverseGift(request.user!.id, orderId, dto.reason);
   }
 
   @Post('payments/orders/:orderId/refunds')

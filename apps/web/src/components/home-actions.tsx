@@ -15,9 +15,9 @@ export default function HomeActions() {
   return <>
     <p role="status">Signed in as <strong>{user.email}</strong>.</p>
     <div className="actions">
-      <Link className="primary" href="/library">My library</Link>
+      <Link className="primary" href="/me/library">My library</Link>
       <Link className="secondary" href="/author">{user.roles.includes('AUTHOR') ? 'Author workspace' : 'Become an author'}</Link>
-      {isAdmin && <Link className="secondary" href="/review/licences">Review &amp; publish</Link>}
+      {isAdmin && <Link className="secondary" href="/admin/reviews">Review &amp; publish</Link>}
       <Link className="secondary" href="/catalogue">Explore publications</Link>
     </div>
   </>;

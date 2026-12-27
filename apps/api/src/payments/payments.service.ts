@@ -9,7 +9,9 @@ import { CreateCheckoutDto } from './dto/create-checkout.dto';
 import { CreateRefundDto } from './dto/create-refund.dto';
 import { CreatePayoutDto } from './dto/create-payout.dto';
 import { MarkPayoutPaidDto } from './dto/mark-payout-paid.dto';
-import { commissionFor, parseCommissionBps, proportionalNet, toSafeProviderAmount } from './payment.math';
+import { reverseGiftOrder } from '../transfers/gift-reversal';
+import { getSplits } from './split-settings';
+import { commissionFor, proportionalNet, toSafeProviderAmount } from './payment.math';
 import { RazorpayProvider } from './razorpay.provider';
 import { RESALE_RESERVATION_MS, resaleConfig, settleResale, splitResale } from '../transfers/resale';
 import { isCapturedPaymentState } from './payment-state';
@@ -24,9 +26,7 @@ export class PaymentsService {
 
   async createCheckout(userId: string, dto: CreateCheckoutDto) {
     if (!this.razorpay.isConfigured()) throw new ServiceUnavailableException('Payment processing is not configured.');
-    let commissionBps: number;
-    try { commissionBps = parseCommissionBps(process.env.FOLIO_PLATFORM_COMMISSION_BPS); }
-    catch { throw new ServiceUnavailableException('The platform commission rate must be configured before checkout can be enabled.'); }
+    const commissionBps = getSplits().freshFolioBps;
 
     const prepared = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`
@@ -95,6 +95,106 @@ export class PaymentsService {
     return this.openProviderOrder(userId, prepared);
   }
 
+  /** Buys a new copy for a connection, paid wholly in Folio Coins. */
+  async giftWithCoins(userId: string, connectionId: string, publicationId: string, idempotencyKey: string) {
+    const commissionBps = getSplits().freshFolioBps;
+    return this.prisma.$transaction(async (tx) => {
+      const db = tx as any;
+      const prior = await db.commerceOrder.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
+      if (prior) {
+        // A repeat of the same request succeeds; the same key for a different gift is a mistake.
+        const same = await db.orderItem.findFirst({ where: { orderId: prior.id, publicationId } });
+        if (!prior.orderNumber.startsWith('FOL-G') || !same) throw new ConflictException('This idempotency key was already used for another purchase.');
+        return { ok: true };
+      }
+      const link = await db.connection.findFirst({ where: { id: connectionId, accepted: true, OR: [{ requesterId: userId }, { addresseeId: userId }] } });
+      if (!link) throw new ForbiddenException('You can only gift to a connection.');
+      const to: string = link.requesterId === userId ? link.addresseeId : link.requesterId;
+      const recipient = await db.user.findUnique({ where: { id: to } });
+      if (recipient?.status !== 'ACTIVE') throw new ForbiddenException('That account cannot receive gifts.');
+      const p = await db.publication.findUnique({ where: { id: publicationId }, include: {
+        creator: { select: { status: true } },
+        publishedVersion: { include: { originalFile: { select: { status: true } } } },
+        publishedLicence: { include: { rights: { select: { rightType: true, allowed: true } } } },
+      } });
+      if (!p) throw new NotFoundException('Publication not found.');
+      const block = publicationGrantBlockReason(p, new Date());
+      if (block) throw new ForbiddenException(block);
+      if (!p.priceMinor || p.priceMinor <= 0n || p.currency !== 'INR') throw new BadRequestException('Only paid INR books can be gifted.');
+      if (p.creatorId === to) throw new ConflictException('That reader wrote this book.');
+      const owned = await db.entitlement.findUnique({ where: { userId_publicationId: { userId: to, publicationId } } });
+      const pending = await db.commerceOrder.findFirst({ where: { userId: to, status: { in: ['PROVIDER_CREATING', 'AWAITING_PAYMENT'] }, items: { some: { publicationId } } } });
+      if ((owned && !['EXPIRED', 'TRANSFERRED'].includes(owned.status)) || pending) throw new ConflictException('That reader already has, or is buying, this book.');
+
+      const price: bigint = p.priceMinor;
+      const commission = commissionFor(price, commissionBps);
+      const order = await db.commerceOrder.create({ data: {
+        id: randomUUID(), orderNumber: `FOL-G${randomUUID().replace(/-/g, '').slice(0, 19).toUpperCase()}`, userId, idempotencyKey,
+        status: 'PAID', paidAt: new Date(), currency: 'INR', subtotalMinor: price, coinUsedMinor: price,
+        platformCommissionMinor: commission, authorEarningsMinor: price - commission,
+        items: { create: { publicationId, publicationVersionId: p.publishedVersionId, licenceId: p.publishedLicenceId, authorUserId: p.creatorId,
+          titleSnapshot: p.title, unitPriceMinor: price, platformCommissionBps: commissionBps, commissionMinor: commission, authorEarningsMinor: price - commission, currency: 'INR' } },
+      }, include: { items: true } });
+      await reserveCoins(tx, userId, order.id, price); // throws, and rolls everything back, if coins are short
+      const grant = { status: 'ACTIVE', sourceType: 'PURCHASE', sourceOrderId: order.id, grantedAt: new Date(), expiresAt: null, revokedAt: null, revocationReason: null, suspendedAt: null, suspensionReason: null };
+      const entitlement = owned
+        ? await db.entitlement.update({ where: { id: owned.id }, data: grant })
+        : await db.entitlement.create({ data: { userId: to, publicationId, ...grant } });
+      await db.entitlementHistory.create({ data: { entitlementId: entitlement.id, actorUserId: userId, action: 'PURCHASE_GRANTED', reason: 'Received as a gift.', metadata: { orderId: order.id } } });
+      await db.royalty.create({ data: { orderItemId: order.items[0].id, authorUserId: p.creatorId, grossMinor: price, platformCommissionMinor: commission, netMinor: price - commission, currency: 'INR', status: 'ACCRUED' } });
+      await db.notification.create({ data: { userId: to, type: 'SYSTEM', title: 'You received a book', message: `“${p.title}” was gifted to you.`, href: '/library', metadata: { orderId: order.id }, emailStatus: 'PENDING', emailNextAttemptAt: new Date() } });
+      await this.writeAudit(tx, userId, 'GIFT_PURCHASED', 'CommerceOrder', order.id, { publicationId, recipientUserId: to, coinMinor: price.toString() });
+      return { ok: true };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  /** Gifts this user sent or received. Names only: never the other person's email. */
+  async getMyGifts(userId: string) {
+    const rows = await (this.prisma as any).entitlementHistory.findMany({
+      where: { reason: 'Received as a gift.', OR: [{ actorUserId: userId }, { entitlement: { userId } }] },
+      include: { entitlement: { select: { userId: true } } }, orderBy: { createdAt: 'desc' }, take: 100,
+    });
+    const orders = await this.prisma.commerceOrder.findMany({ where: { id: { in: rows.map((r: any) => r.metadata?.orderId).filter(Boolean) } }, select: { id: true, status: true, subtotalMinor: true, items: { select: { titleSnapshot: true } } } });
+    const other = (r: any): string => (r.actorUserId === userId ? r.entitlement.userId : r.actorUserId);
+    const profiles = await this.prisma.userProfile.findMany({ where: { userId: { in: rows.map(other) } }, select: { userId: true, displayName: true } });
+    return rows.flatMap((r: any) => {
+      const order = orders.find((o) => o.id === r.metadata?.orderId);
+      if (!order) return [];
+      return [{ orderId: order.id, title: order.items[0]?.titleSnapshot ?? '', direction: r.actorUserId === userId ? 'SENT' : 'RECEIVED', name: profiles.find((x) => x.userId === other(r))?.displayName ?? 'Reader', amountMinor: order.subtotalMinor.toString(), reversed: order.status === 'REFUNDED', createdAt: r.createdAt }];
+    });
+  }
+
+  /** Orders with captured money that an administrator may still refund. */
+  async listRefundableOrders() {
+    const rows = await this.prisma.commerceOrder.findMany({
+      where: { status: { in: ['PAID', 'PARTIALLY_REFUNDED'] }, payments: { some: { status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED'] } } } },
+      orderBy: { createdAt: 'desc' }, take: 100,
+      select: { id: true, orderNumber: true, status: true, failureReason: true, createdAt: true, user: { select: { email: true } }, items: { select: { titleSnapshot: true } }, payments: { where: { status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED'] } }, orderBy: { capturedAt: 'desc' }, take: 1, select: { amountMinor: true } }, refunds: { where: { status: { in: ['SUBMISSION_UNKNOWN', 'PENDING', 'PROCESSED'] } }, select: { amountMinor: true } } },
+    });
+    return rows.map((r) => ({ id: r.id, orderNumber: r.orderNumber, status: r.status, needsReview: r.failureReason, email: r.user.email, title: r.items[0]?.titleSnapshot ?? '', createdAt: r.createdAt,
+      remainingMinor: ((r.payments[0]?.amountMinor ?? 0n) - r.refunds.reduce((sum, x) => sum + x.amountMinor, 0n)).toString() }));
+  }
+
+  async listGifts() {
+    const rows = await this.prisma.commerceOrder.findMany({
+      where: { orderNumber: { startsWith: 'FOL-G' } }, orderBy: { createdAt: 'desc' }, take: 100,
+      select: { id: true, orderNumber: true, userId: true, status: true, subtotalMinor: true, createdAt: true, items: { select: { titleSnapshot: true } } },
+    });
+    const users = await this.prisma.user.findMany({ where: { id: { in: rows.map((row) => row.userId) } }, select: { id: true, email: true } });
+    return rows.map((row) => ({ id: row.id, orderNumber: row.orderNumber, status: row.status, amountMinor: row.subtotalMinor.toString(), createdAt: row.createdAt, title: row.items[0]?.titleSnapshot ?? '', sender: users.find((user) => user.id === row.userId)?.email ?? '' }));
+  }
+
+  /** Undoes a gift: coins go back to the sender, the recipient loses access, the royalty is cancelled. */
+  async reverseGift(actorUserId: string, orderId: string, reason: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "CommerceOrder" WHERE id = ${orderId}::uuid FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT r.id FROM "Royalty" r JOIN "OrderItem" i ON i.id = r."orderItemId" WHERE i."orderId" = ${orderId}::uuid FOR UPDATE OF r`);
+      const result = await reverseGiftOrder(tx, orderId, reason.trim(), actorUserId);
+      if (result.changed) await this.writeAudit(tx, actorUserId, 'GIFT_REVERSED', 'CommerceOrder', orderId, { reason: reason.trim() });
+      return result;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async createResaleCheckout(buyerId: string, listingId: string, idempotencyKey: string, coinMinor?: string) {
     if (!this.razorpay.isConfigured()) throw new ServiceUnavailableException('Payment processing is not configured.');
     const config = resaleConfig(process.env);
@@ -150,8 +250,9 @@ export class PaymentsService {
       await db.transferRequest.updateMany({ where: { listingId, status: 'AWAITING_PAYMENT' }, data: { status: 'EXPIRED' } });
 
       const price: bigint = listing.askingPriceMinor;
-      const authorRoyaltyBps = await royaltyFor(db, publication.id, price, config).catch((e: Error) => { throw new ConflictException(e.message); });
-      const split = splitResale(price, { ...config, authorRoyaltyBps });
+      const shares = getSplits();
+      await royaltyFor(db, publication.id, price, config).catch((e: Error) => { throw new ConflictException(e.message); });
+      const split = splitResale(price, { ...config, authorRoyaltyBps: shares.resaleAuthorBps, sellerShareBps: shares.resaleSellerBps, buyerRewardBps: shares.resaleBuyerBps });
       const wallet = await db.walletEntry.aggregate({ where: { userId: buyerId, category: 'REWARD' }, _sum: { amountMinor: true } });
       const balanceMinor = wallet._sum.amountMinor ?? 0n;
       const requestedCoinMinor = coinMinor ? BigInt(coinMinor) : 0n;
@@ -164,7 +265,7 @@ export class PaymentsService {
         items: { create: {
           publicationId: publication.id, publicationVersionId: publication.publishedVersionId, licenceId: publication.publishedLicenceId,
           authorUserId: publication.creatorId, titleSnapshot: publication.title, unitPriceMinor: price, platformCommissionBps: config.platformFeeBps,
-          commissionMinor: split.platformFeeMinor, authorEarningsMinor: split.authorRoyaltyMinor, sellerProceedsMinor: split.sellerProceedsMinor, currency: 'INR',
+          commissionMinor: split.platformFeeMinor, authorEarningsMinor: split.authorRoyaltyMinor, sellerProceedsMinor: split.sellerProceedsMinor, buyerRewardMinor: split.buyerRewardMinor ?? 0n, currency: 'INR',
         } },
       } });
       await reserveCoins(tx, buyerId, order.id, coinUsedMinor);
@@ -175,7 +276,7 @@ export class PaymentsService {
         update: data,
       });
       const policy = await latestPolicy(db, publication.id);
-      await db.transferAudit.create({ data: { transferId: request.id, actorUserId: buyerId, action: 'POLICY_APPLIED', metadata: { orderId: order.id, policyVersion: policy?.version ?? null, authorRoyaltyBps } } });
+      await db.transferAudit.create({ data: { transferId: request.id, actorUserId: buyerId, action: 'POLICY_APPLIED', metadata: { orderId: order.id, policyVersion: policy?.version ?? null, authorRoyaltyBps: shares.resaleAuthorBps } } });
       await db.transferAudit.create({ data: { transferId: request.id, actorUserId: buyerId, action: 'BUYER_CHECKOUT_STARTED' } });
       await this.writeAudit(tx, buyerId, 'RESALE_ORDER_CREATED', 'CommerceOrder', order.id, { listingId, amountMinor: price.toString() });
       return { order, shouldCreateProviderOrder: true };
@@ -244,6 +345,21 @@ export class PaymentsService {
     if (payment.status !== 'captured') throw new ConflictException('The payment is not captured yet. FOLIO will grant reading access only after capture is confirmed.');
     const result = await this.settleCapturedPayment(payment, true, false);
     return { orderId, status: result.status, accessGranted: result.accessGranted, message: result.message };
+  }
+
+  /** Recovery after an interrupted checkout: asks Razorpay what was captured. Nothing from the caller is trusted. */
+  async syncOrder(userId: string, orderId: string) {
+    const order = await this.prisma.commerceOrder.findFirst({ where: { id: orderId, userId } });
+    if (!order) throw new NotFoundException('Order not found.');
+    if (['PAID', 'PARTIALLY_REFUNDED', 'REFUND_PENDING', 'REFUNDED'].includes(order.status)) {
+      const review = order.status === 'PAID' && !!order.failureReason;
+      return { orderId, status: order.status, accessGranted: !review && order.status !== 'REFUNDED', review, message: review ? order.failureReason! : 'This order is already recorded.' };
+    }
+    const payments = order.providerOrderId ? (await this.razorpay.fetchOrderPayments(order.providerOrderId)).items : [];
+    const captured = payments.find((payment) => payment.status === 'captured' && payment.order_id === order.providerOrderId);
+    if (!captured) return { orderId, status: order.status, accessGranted: false, review: false, message: 'No completed payment was found for this order.' };
+    const result = await this.settleCapturedPayment(captured, false, false);
+    return { orderId, status: result.status, accessGranted: result.accessGranted, review: !result.accessGranted && result.status === 'PAID', message: result.message };
   }
 
   async handleWebhook(rawBody: Buffer | undefined, signature: string | undefined, eventId: string | undefined, body: WebhookBody) {
@@ -352,7 +468,7 @@ export class PaymentsService {
       if (!order) throw new NotFoundException('Order not found.');
       const payment = order.payments[0];
       if (!payment?.providerPaymentId) throw new ConflictException('A captured payment is required before refunding.');
-      const payoutAlreadyPrepared = order.items.some((item) => ['PREPARED', 'PAID'].includes(item.royalty?.payoutLine?.payout.status ?? ''));
+      const payoutAlreadyPrepared = order.items.some((item) => ['PAYOUT_PENDING', 'PAID'].includes(item.royalty?.status ?? '') || ['PREPARED', 'PAID'].includes(item.royalty?.payoutLine?.payout.status ?? ''));
       if (payoutAlreadyPrepared) throw new ConflictException('A payout for this sale is already prepared or paid. Cancel the prepared payout or complete finance reconciliation before refunding.');
       // A reader must not be refunded for a copy they have already resold, or are mid-sale on.
       const db = tx as any;
@@ -761,8 +877,10 @@ export class PaymentsService {
         }
       }
       if (refund.order.isResale) {
-        if (full) await reverseReward(tx, refund.orderId);
-        // Full refund reverses the seller's proceeds; partial needs a human. Money already PAID stays visible for recovery.
+        const buyerShort = await reverseReward(tx, refund.orderId, 'reward', refunded, captured.amountMinor);
+        const sellerShort = await reverseReward(tx, refund.orderId, 'seller', refunded, captured.amountMinor);
+        if (buyerShort > 0n || sellerShort > 0n) await this.writeAudit(tx, null, 'REFUND_COIN_SHORTFALL', 'CommerceOrder', refund.orderId, { buyerShortMinor: buyerShort.toString(), sellerShortMinor: sellerShort.toString() });
+        // Proceeds still held off-wallet (older sales) are reversed, or flagged for a person if the refund is partial.
         await (tx as any).transferSettlement.updateMany({ where: { orderId: refund.orderId, status: { in: ['HELD', 'REVIEW'] } }, data: { status: full ? 'REVERSED' : 'REVIEW' } });
       }
       await tx.refund.update({ where: { id: refundId }, data: { settledAt: new Date() } });

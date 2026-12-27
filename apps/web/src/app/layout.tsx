@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><SessionProvider><SiteHeader />{children}</SessionProvider></body></html>;
+  return <html lang="en"><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" /><a className="skip" href="#content">Skip to content</a><SessionProvider><SiteHeader /><div id="content">{children}</div></SessionProvider></body></html>;
 }

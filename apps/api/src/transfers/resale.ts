@@ -1,4 +1,5 @@
-import { creditReward, rewardMinor } from './buyer-reward';
+import { postEntry } from './wallet-ledger';
+import { creditReward } from './buyer-reward';
 // Resale money split and ownership settlement. Only type imports and pure helpers here,
 // so the ownership rules can be tested without a database.
 import type { Prisma } from '@prisma/client';
@@ -19,10 +20,16 @@ export function resaleConfig(env: Record<string, string | undefined>): ResaleCon
 }
 
 /** Integer paise split. Rounding remainders go to the seller, so the parts always equal the price. */
-export function splitResale(priceMinor: bigint, config: ResaleConfig) {
+export function splitResale(priceMinor: bigint, config: ResaleConfig & { sellerShareBps?: number; buyerRewardBps?: number }) {
   if (priceMinor <= 0n) throw new Error('Resale price must be positive.');
   const authorRoyaltyMinor = (priceMinor * BigInt(config.authorRoyaltyBps)) / 10_000n;
   const platformFeeMinor = (priceMinor * BigInt(config.platformFeeBps)) / 10_000n;
+  // Shares set by the admin. Folio takes the remainder, including rounding.
+  if (config.sellerShareBps !== undefined) {
+    const sellerProceedsMinor = (priceMinor * BigInt(config.sellerShareBps)) / 10_000n;
+    const buyerRewardMinor = (priceMinor * BigInt(config.buyerRewardBps ?? 0)) / 10_000n;
+    return { authorRoyaltyMinor, sellerProceedsMinor, buyerRewardMinor, platformFeeMinor: priceMinor - authorRoyaltyMinor - sellerProceedsMinor - buyerRewardMinor };
+  }
   return { authorRoyaltyMinor, platformFeeMinor, sellerProceedsMinor: priceMinor - authorRoyaltyMinor - platformFeeMinor };
 }
 
@@ -32,7 +39,7 @@ type ResaleOrder = {
   item: {
     id: string; publicationId: string; publicationVersionId: string; licenceId: string; authorUserId: string;
     titleSnapshot: string; unitPriceMinor: bigint; commissionMinor: bigint; authorEarningsMinor: bigint;
-    sellerProceedsMinor: bigint; currency: string;
+    sellerProceedsMinor: bigint; buyerRewardMinor?: bigint; currency: string;
   };
 };
 
@@ -101,16 +108,17 @@ export async function settleResale(tx: Prisma.TransactionClient, order: ResaleOr
   await db.transferSettlement.create({ data: {
     transferId: request.id, orderId: order.id, sellerUserId: request.sellerUserId, sellerSourceOrderId: seller.sourceOrderId ?? null,
     grossMinor: item.unitPriceMinor, authorRoyaltyMinor: item.authorEarningsMinor, platformFeeMinor: item.commissionMinor,
-    sellerProceedsMinor: item.sellerProceedsMinor, currency: item.currency, status: 'HELD',
+    sellerProceedsMinor: item.sellerProceedsMinor, currency: item.currency, status: 'PAID',
   } });
-  await creditReward(tx, order.userId, order.id, rewardMinor(item.unitPriceMinor, item.commissionMinor));
+  await creditReward(tx, order.userId, order.id, item.buyerRewardMinor ?? 0n);
+  if (item.sellerProceedsMinor > 0n) await postEntry(tx, { userId: request.sellerUserId, category: 'REWARD', amountMinor: item.sellerProceedsMinor, reason: 'Coins from your resale', idempotencyKey: `seller:${order.id}` });
   await db.transferAudit.create({ data: { transferId: request.id, actorUserId: order.userId, action: 'SETTLED', metadata: { orderId: order.id, paymentId } } });
   await db.royalty.create({ data: { orderItemId: item.id, authorUserId: item.authorUserId, grossMinor: item.unitPriceMinor, platformCommissionMinor: item.commissionMinor, netMinor: item.authorEarningsMinor, currency: item.currency, status: 'ACCRUED' } });
 
   const notify = (userId: string, type: string, title: string, message: string, href: string) =>
     db.notification.create({ data: { userId, type, title, message, href, metadata: { orderId: order.id, transferId: request.id }, emailStatus: 'PENDING', emailNextAttemptAt: now } });
   await notify(order.userId, 'PURCHASE_CONFIRMED', 'Your book is ready', `“${item.titleSnapshot}” is now in your library.`, '/library');
-  await notify(request.sellerUserId, 'SYSTEM', 'Your resale is complete', `“${item.titleSnapshot}” was transferred to its new owner. Your proceeds are held for review.`, '/library');
+  await notify(request.sellerUserId, 'SYSTEM', 'Your resale is complete', `“${item.titleSnapshot}” was transferred to its new owner. Your Folio Coins are in your wallet.`, '/library');
   await notify(item.authorUserId, 'SYSTEM', 'Resale royalty earned', `A resale of “${item.titleSnapshot}” was completed.`, '/payments/earnings');
   return { granted: true, reason: null };
 }

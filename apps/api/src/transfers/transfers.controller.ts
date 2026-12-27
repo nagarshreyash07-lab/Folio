@@ -1,3 +1,4 @@
+import { UserRateLimit } from '../security/user-rate-limit.guard';
 import { AuthRateLimitGuard } from '../security/auth-rate-limit.guard';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
@@ -24,6 +25,7 @@ export class MyTransfersController {
   @Get('listings') mine(@Req() req: Request) { return this.transfers.myListings(req.user!.id); }
   @UseGuards(AuthRateLimitGuard) @Post('listings') create(@Req() req: Request, @Body() dto: CreateTransferListingDto) { return this.transfers.createListing(req.user!.id, dto.entitlementId, dto.priceMinor); }
   @UseGuards(AuthRateLimitGuard) @Post('policies/:publicationId') policy(@Req() req: Request, @Param('publicationId', new ParseUUIDPipe()) id: string, @Body() dto: SavePolicyDto) { return this.transfers.savePolicy(req.user!.id, id, dto); }
+  @UseGuards(UserRateLimit('coupon', 20, 900)) @Get('coupons/:code') coupon(@Param('code') code: string) { return this.transfers.byCoupon(code); }
   @Get('wallet') wallet(@Req() req: Request) { return this.transfers.wallet(req.user!.id); }
   @Get('policies/:publicationId') getPolicy(@Req() req: Request, @Param('publicationId', new ParseUUIDPipe()) id: string) { return this.transfers.getPolicy(req.user!.id, id); }
   @Get('history') history(@Req() req: Request) { return this.transfers.history(req.user!.id); }

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
-import styles from '../../../../wallet/wallet.module.css';
+import styles from '@/app/me/wallet/wallet.module.css';
 
 type Policy = { enabled: boolean; fixedPriceMinor: string | null; minPriceMinor: string; maxPriceMinor: string; authorRoyaltyBps: number };
 const paise = (rupees: string) => String(Math.round(Number(rupees) * 100));
@@ -15,13 +15,13 @@ export default function ResalePolicyPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const [fees, setFees] = useState<{ fee: number; reward: number } | null>(null);
+  const [fees, setFees] = useState<{ resaleSellerBps: number; resaleBuyerBps: number; resaleAuthorBps: number } | null>(null);
 
   useEffect(() => {
-    apiRequest<{ policy: Policy | null; platformFeeBps: number | null; buyerRewardBps: number }>(`/me/transfers/policies/${publicationId}`)
-      .then(({ policy: p, platformFeeBps, buyerRewardBps }) => {
-        if (platformFeeBps !== null) setFees({ fee: platformFeeBps, reward: Math.min(buyerRewardBps, platformFeeBps) });
-        if (p) setForm({ enabled: p.enabled, min: String(Number(p.minPriceMinor) / 100), max: String(Number(p.maxPriceMinor) / 100), fixed: p.fixedPriceMinor ? String(Number(p.fixedPriceMinor) / 100) : '', royalty: String(p.authorRoyaltyBps / 100) });
+    apiRequest<{ policy: Policy | null; split: { resaleSellerBps: number; resaleBuyerBps: number; resaleAuthorBps: number } }>(`/me/transfers/policies/${publicationId}`)
+      .then(({ policy: p, split }) => {
+        setFees(split);
+        if (p) setForm({ enabled: p.enabled, min: String(Number(p.minPriceMinor) / 100), max: String(Number(p.maxPriceMinor) / 100), fixed: p.fixedPriceMinor ? String(Number(p.fixedPriceMinor) / 100) : '', royalty: '0' });
         setLoading(false);
       })
       .catch((e: Error) => setMessage(e.message));
@@ -32,7 +32,7 @@ export default function ResalePolicyPage() {
     setSaving(true);
     setMessage('');
     try {
-      const body = { enabled: form.enabled, minPriceMinor: paise(form.min), maxPriceMinor: paise(form.max), authorRoyaltyBps: Math.round(Number(form.royalty) * 100), ...(form.fixed ? { fixedPriceMinor: paise(form.fixed) } : {}) };
+      const body = { enabled: form.enabled, minPriceMinor: paise(form.min), maxPriceMinor: paise(form.max), authorRoyaltyBps: 0, ...(form.fixed ? { fixedPriceMinor: paise(form.fixed) } : {}) };
       const saved = await apiRequest<{ version: number }>(`/me/transfers/policies/${publicationId}`, { method: 'POST', body: JSON.stringify(body) });
       setMessage(`Saved as version ${saved.version}.`);
     } catch (e) {
@@ -51,9 +51,8 @@ export default function ResalePolicyPage() {
   // Preview only; the server calculates the real split.
   const price = Math.round(Number(form.fixed || form.max) * 100);
   const part = (bps: number) => Math.floor((price * bps) / 10_000);
-  const royalty = Math.round(Number(form.royalty) * 100);
-  const split = fees && price > 0 && royalty >= 0 && royalty + fees.fee < 10_000
-    ? [['Seller', price - part(royalty) - part(fees.fee)], ['You (royalty)', part(royalty)], ['FOLIO', part(fees.fee) - part(fees.reward)], ['Buyer reward coins', part(fees.reward)]] as const
+  const split = fees && price > 0
+    ? [['Seller coins', part(fees.resaleSellerBps)], ['You (royalty)', part(fees.resaleAuthorBps)], ['Buyer coins', part(fees.resaleBuyerBps)], ['FOLIO', price - part(fees.resaleSellerBps) - part(fees.resaleAuthorBps) - part(fees.resaleBuyerBps)]] as const
     : null;
 
   return (
@@ -66,7 +65,7 @@ export default function ResalePolicyPage() {
           {field('min', 'Minimum price (₹)')}
           {field('max', 'Maximum price (₹)')}
           {field('fixed', 'Fixed price (₹, optional)', false)}
-          {field('royalty', 'Your royalty (%)')}
+          
           <button className={styles.link} disabled={saving}>{saving ? 'Saving…' : 'Save policy'}</button>
         </form>
       )}

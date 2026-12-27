@@ -26,6 +26,10 @@ export class AuthController {
     response.cookie('folio_session', result.token, cookieOptions(result.expiresAt));
     return { user: result.user, expiresAt: result.expiresAt };
   }
+  @Post('mobile/login') @UseGuards(AuthRateLimitGuard) async mobileLogin(@Body() dto: LoginDto, @Req() request: Request) {
+    const result = await this.auth.login(dto, { userAgent: 'FOLIO Android', ip: request.ip });
+    return { token: result.token, expiresAt: result.expiresAt, user: result.user };
+  }
   @Post('logout') @UseGuards(SessionGuard) async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
     await this.auth.logout(request.sessionId);
     response.clearCookie('folio_session', cookieOptions());

@@ -12,17 +12,23 @@ export async function creditReward(tx: Prisma.TransactionClient, userId: string,
   if (amountMinor > 0n) await postEntry(tx, { userId, category: 'REWARD', amountMinor, reason: 'Resale purchase reward', idempotencyKey: `reward:${orderId}` });
 }
 
-export async function reverseReward(tx: Prisma.TransactionClient, orderId: string) {
-  const entry = await (tx as any).walletEntry.findUnique({ where: { idempotencyKey: `reward:${orderId}` } });
-  if (!entry) return;
-  // If some of the reward was already spent, take back only what is left so the refund can complete.
-  const sum = await (tx as any).walletEntry.aggregate({ where: { userId: entry.userId, category: 'REWARD' }, _sum: { amountMinor: true } });
-  const leftValue = sum._sum.amountMinor;
-  const left = typeof leftValue === 'bigint' ? leftValue : BigInt(String(leftValue ?? 0));
-  const entryAmountValue: unknown = entry.amountMinor;
-  const entryAmount = typeof entryAmountValue === 'bigint'
-    ? entryAmountValue
-    : BigInt(String(entryAmountValue ?? 0));
-  const take: bigint = left < entryAmount ? left : entryAmount;
-  if (take > 0n) await postEntry(tx, { userId: entry.userId, category: 'REWARD', amountMinor: -take, reason: 'Reward reversed after refund', idempotencyKey: `reward-reversal:${orderId}` });
+/**
+ * Claws back seller or buyer coins in proportion to the cash refunded so far.
+ * Safe to repeat: only the difference from what was already taken is debited.
+ * Spent coins cannot be recovered; the shortfall is returned so finance can see it.
+ */
+export async function reverseReward(tx: Prisma.TransactionClient, orderId: string, source: 'reward' | 'seller' = 'reward', refundedMinor = 1n, capturedMinor = 1n): Promise<bigint> {
+  const db = tx as any;
+  const entry = await db.walletEntry.findUnique({ where: { idempotencyKey: `${source}:${orderId}` } });
+  if (!entry || capturedMinor <= 0n) return 0n;
+  const target = (BigInt(String(entry.amountMinor)) * refundedMinor) / capturedMinor;
+  const prior = await db.walletEntry.findMany({ where: { idempotencyKey: { startsWith: `${source}-reversal:${orderId}` } } });
+  const taken = prior.reduce((sum: bigint, row: { amountMinor: unknown }) => sum - BigInt(String(row.amountMinor)), 0n);
+  const due = target - taken;
+  if (due <= 0n) return 0n;
+  const sum = await db.walletEntry.aggregate({ where: { userId: entry.userId, category: 'REWARD' }, _sum: { amountMinor: true } });
+  const left = BigInt(String(sum._sum.amountMinor ?? 0));
+  const take = left < due ? (left > 0n ? left : 0n) : due;
+  if (take > 0n) await postEntry(tx, { userId: entry.userId, category: 'REWARD', amountMinor: -take, reason: 'Reward reversed after refund', idempotencyKey: `${source}-reversal:${orderId}:${refundedMinor}` });
+  return due - take;
 }

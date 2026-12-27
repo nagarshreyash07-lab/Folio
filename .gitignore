@@ -37,3 +37,11 @@ coverage/
 
 # TypeScript build artifacts
 *.tsbuildinfo
+
+# Migrations are source code, not backups.
+!prisma/migrations/**/*.sql
+
+.expo/
+expo-env.d.ts
+apps/mobile/android/
+apps/mobile/dist/

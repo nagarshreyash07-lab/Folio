@@ -27,6 +27,7 @@ export class CommunityService {
     if (title && title.length > 120) throw new BadRequestException('Review title is too long.');
     const entitlement = await this.prisma.entitlement.findFirst({ where: { id: dto.entitlementId, userId, publicationId, status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, include: { publication: true } });
     if (!entitlement || !['PURCHASE', 'TRANSFER'].includes(entitlement.sourceType)) throw new ForbiddenException('A current purchased or transferred entitlement is required for a verified review.');
+    if (entitlement.publication.creatorId === userId) throw new ForbiddenException('Authors cannot review their own book.');
     if (entitlement.publication.status !== 'PUBLISHED') throw new ForbiddenException('Only published books can be reviewed.');
     try {
       const review = await (this.prisma as any).publicationReview.create({ data: { publicationId, reviewerUserId: userId, entitlementId: dto.entitlementId, rating: dto.rating, title, body } });
@@ -72,8 +73,8 @@ export class CommunityService {
 
   async moderationQueue() {
     const [reviews, users] = await Promise.all([
-      (this.prisma as any).reviewReport.findMany({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } }, orderBy: { createdAt: 'asc' }, take: 100, include: { } }),
-      (this.prisma as any).userReport.findMany({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } }, orderBy: { createdAt: 'asc' }, take: 100 }),
+      (this.prisma as any).reviewReport.findMany({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } }, orderBy: { createdAt: 'asc' }, take: 100, include: { review: { select: { rating: true, title: true, body: true, publication: { select: { title: true } } } } } }),
+      (this.prisma as any).userReport.findMany({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } }, orderBy: { createdAt: 'asc' }, take: 100, include: { target: { select: { email: true } } } }),
     ]);
     return { reviewReports: reviews, userReports: users };
   }

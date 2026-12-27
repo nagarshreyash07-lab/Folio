@@ -7,7 +7,7 @@ import { apiRequest } from '@/lib/api';
 import { useSession } from './session';
 
 // Pages that need a signed-in user. The API still enforces every permission itself.
-const PRIVATE = ['/account', '/author', '/admin', '/review', '/library', '/wallet', '/notifications', '/payments', '/publisher', '/read'];
+const PRIVATE = ['/me', '/author', '/admin', '/publisher', '/read'];
 const within = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
 export default function SiteHeader() {
@@ -32,29 +32,33 @@ export default function SiteHeader() {
   const canReview = isAdmin || has('REVIEWER');
 
   let section: [string, string][] = [];
-  if (user && within(path, '/author')) section = [['/author', 'Workspace'], ['/author/manuscripts', 'Manuscripts'], ['/author/licences', 'Rights & licences'], ['/author/publications', 'Publications'], ['/payments/earnings', 'Earnings']];
-  else if (user && (within(path, '/account') || within(path, '/payments'))) section = [['/account', 'Profile'], ['/payments/orders', 'My orders'], ['/payments/earnings', 'Earnings'], ...(has('PUBLISHER') ? [['/publisher/profile', 'Publisher profile'] as [string, string]] : [])];
-  else if (isAdmin && (within(path, '/admin') || within(path, '/review'))) section = [['/admin', 'Dashboard'], ['/review/licences', 'Review & publish'], ['/admin/resale', 'Resale & coins']];
+  if (user && within(path, '/me')) section = [['/me', 'Home'], ['/me/library', 'Library'], ['/me/wallet', 'Wallet'], ['/me/messages', 'Messages'], ['/me/settings', 'Settings']];
+  else if (user && within(path, '/author')) section = [['/author', 'Dashboard'], ['/author/books', 'Books'], ['/author/earnings', 'Earnings']];
+  else if (canReview && within(path, '/admin')) section = isAdmin ? [['/admin', 'Dashboard'], ['/admin/reviews', 'Reviews'], ['/admin/payouts', 'Payouts'], ['/admin/refunds', 'Refunds'], ['/admin/reports', 'Reports'], ['/admin/gifts', 'Gifts'], ['/admin/resale', 'Resale']] : [['/admin/reviews', 'Reviews']];
+
+  let tabs: [string, string][] = [];
+  if (user && within(path, '/me/library')) tabs = [['/me/library', 'Books'], ['/me/library/resales', 'Resales'], ['/me/library/gifts', 'Gifts']];
+  else if (user && within(path, '/me/wallet')) tabs = [['/me/wallet', 'Coins'], ['/me/wallet/orders', 'Orders']];
+  // A parent section stays highlighted on its sub-pages; the two home links only on themselves.
+  const current = (href: string) => (path === href || (href !== '/me' && href !== '/author' && href !== '/admin' && within(path, href)) ? 'page' : undefined);
 
   return <div className="site-header">
     <header className="dashboard-top">
       <Link className="brand" href="/">FOLIO</Link>
       <nav aria-label="Main navigation">
         <Link href="/catalogue">Discover</Link>
-        <Link href="/exchange">Exchange</Link>
+        <Link href="/resale-market">Resale market</Link>
         {user === null && <><Link href="/login">Sign in</Link><Link href="/register">Join FOLIO</Link></>}
         {user && <>
-          <Link href="/library">Library</Link>
+          <Link href="/me">My FOLIO</Link>
           <Link href="/author">Publish</Link>
-          {canReview && <Link href="/review/licences">Review</Link>}
-          {isAdmin && <Link href="/admin">Admin</Link>}
-          <Link href="/wallet">Wallet</Link>
-          <Link href="/notifications">Notifications</Link>
-          <Link href="/account">Account</Link>
+          {canReview && <Link href={isAdmin ? '/admin' : '/admin/reviews'}>Admin</Link>}
+          <Link href="/me/notifications">Alerts</Link>
           <button className="text-button" type="button" onClick={() => void signOut()}>Sign out</button>
         </>}
       </nav>
     </header>
-    {section.length > 0 && <nav className="section-nav" aria-label="Section navigation">{section.map(([href, label]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{label}</Link>)}</nav>}
+    {section.length > 0 && <nav className="section-nav" aria-label="Section navigation">{section.map(([href, label]) => <Link key={href} href={href} aria-current={current(href)}>{label}</Link>)}</nav>}
+    {tabs.length > 0 && <nav className="section-nav" aria-label="Tabs">{tabs.map(([href, label]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{label}</Link>)}</nav>}
   </div>;
 }

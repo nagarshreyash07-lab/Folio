@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import { useSession } from '@/components/session';
+import { emptyLayer, layerKey, parseLayer, type Layer, type Stroke, type Tool } from '@/lib/reader-layer';
+import './reader.css';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 
@@ -12,24 +15,28 @@ type ReaderSession = {
   sessionId: string; accessToken: string; title: string; assetKind: 'PDF_PAGE' | 'EPUB_CHAPTER'; assetCount: number;
   currentAssetSequence: number; progressBasisPoints: number; watermark: string; expiresAt: string; securityNotice: string;
 };
-type ReaderAnnotations = {
-  bookmarks: Array<{ id: string; assetSequence: number; label: string | null; createdAt: string }>;
-  highlights: Array<{ id: string; assetSequence: number; selectedText: string; color: string }>;
-  notes: Array<{ id: string; assetSequence: number; content: string; updatedAt: string }>;
-};
+type View = 'single' | 'spread' | 'book';
+type Page = { url?: string; text?: string; title: string };
+const TOOLS: Record<Tool, string> = { highlight: '#ffe14d', marker: '#e0457b', pencil: '#33415c' };
 
 export default function ProtectedReaderPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const [session, setSession] = useState<ReaderSession | null>(null);
   const [publication, setPublication] = useState<PublicationDetail | null>(null);
+  const { user } = useSession();
+  const stage = useRef<HTMLDivElement>(null);
   const [sequence, setSequence] = useState(1);
-  const [imageUrl, setImageUrl] = useState('');
-  const [chapterText, setChapterText] = useState('');
-  const [chapterTitle, setChapterTitle] = useState('');
-  const [annotations, setAnnotations] = useState<ReaderAnnotations>({ bookmarks: [], highlights: [], notes: [] });
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pages, setPages] = useState<Record<number, Page>>({});
+  const [view, setView] = useState<View>('single');
+  const [turn, setTurn] = useState<'' | 'next' | 'prev'>('');
+  const [full, setFull] = useState(false);
+  const [tool, setTool] = useState<Tool | 'erase' | ''>('');
+  const [color, setColor] = useState(TOOLS.highlight);
+  const [layer, setLayer] = useState<Layer>(emptyLayer);
+  const [loadedKey, setLoadedKey] = useState('');
+  const [showLayer, setShowLayer] = useState(true);
+  const [jump, setJump] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -49,10 +56,6 @@ export default function ProtectedReaderPage() {
         }
         setSession(opened);
         setSequence(opened.currentAssetSequence);
-        const saved = await apiRequest<ReaderAnnotations>(`/reader/sessions/${encodeURIComponent(opened.sessionId)}/annotations`, {
-          headers: { 'X-Folio-Reader-Token': opened.accessToken },
-        });
-        if (!cancelled) setAnnotations(saved);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Protected reading could not be started.');
       }
@@ -61,48 +64,117 @@ export default function ProtectedReaderPage() {
     return () => { cancelled = true; };
   }, [params.slug]);
 
+  const count = session?.assetCount ?? 1;
+  // Spread pairs 1-2, 3-4. Book view shows the cover alone, then 2-3, 4-5.
+  const first = view === 'single' ? sequence : view === 'spread' ? sequence - ((sequence - 1) % 2) : sequence === 1 ? 1 : sequence - (sequence % 2);
+  const size = view === 'single' || (view === 'book' && first === 1) ? 1 : 2;
+  const visible = [first, first + 1].slice(0, size).filter((n) => n <= count);
+  const last = visible[visible.length - 1] ?? 1;
+
   useEffect(() => {
     if (!session) return;
-    const activeSession = session;
     let cancelled = false;
-    let objectUrl = '';
-    async function loadAsset() {
-      setBusy(true); setError(''); setNotice('');
-      try {
-        const response = await fetch(`${API_BASE}/reader/sessions/${encodeURIComponent(activeSession.sessionId)}/assets/${sequence}`, {
-          credentials: 'include', headers: { 'X-Folio-Reader-Token': activeSession.accessToken }, cache: 'no-store',
-        });
-        if (!response.ok) {
-          const payload = await response.json().catch(() => ({}));
-          throw new Error(typeof payload?.message === 'string' ? payload.message : `Unable to load reading section (${response.status}).`);
-        }
-        const type = response.headers.get('content-type') ?? '';
-        const rawTitle = response.headers.get('x-folio-asset-title') ?? '';
-        const title = rawTitle ? decodeURIComponent(rawTitle) : '';
-        if (type.startsWith('image/')) {
-          const blob = await response.blob();
-          objectUrl = URL.createObjectURL(blob);
-          if (!cancelled) { setImageUrl(objectUrl); setChapterText(''); setChapterTitle(title); }
-        } else if (type.startsWith('text/plain')) {
-          const text = await response.text();
-          if (!cancelled) { setChapterText(text); setImageUrl(''); setChapterTitle(title || `Chapter ${sequence}`); }
-        } else throw new Error('The reader received an unsupported content format.');
-        const progressBasisPoints = Math.min(10000, Math.round((sequence / activeSession.assetCount) * 10000));
-        await apiRequest(`/reader/sessions/${encodeURIComponent(activeSession.sessionId)}/progress`, {
-          method: 'POST', headers: { 'X-Folio-Reader-Token': activeSession.accessToken },
-          body: JSON.stringify({ assetSequence: sequence, progressBasisPoints }),
-        });
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load this reading section.');
-      } finally {
-        if (!cancelled) setBusy(false);
+    const urls: string[] = [];
+    const base = `${API_BASE}/reader/sessions/${encodeURIComponent(session.sessionId)}`;
+    setPages({}); setError('');
+    (async () => {
+      for (let n = first; n <= last; n++) {
+        const res = await fetch(`${base}/assets/${n}`, { credentials: 'include', cache: 'no-store', headers: { 'X-Folio-Reader-Token': session.accessToken } });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.message ?? `Unable to load page ${n}.`);
+        const page: Page = { title: decodeURIComponent(res.headers.get('x-folio-asset-title') ?? '') };
+        if (res.headers.get('content-type')?.startsWith('image/')) {
+          const blob = await res.blob();
+          if (cancelled) return;
+          urls.push(page.url = URL.createObjectURL(blob));
+        } else page.text = await res.text();
+        if (!cancelled) setPages((old) => ({ ...old, [n]: page }));
       }
-    }
-    void loadAsset();
-    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [session, sequence]);
+      await apiRequest(`/reader/sessions/${encodeURIComponent(session.sessionId)}/progress`, {
+        method: 'POST', headers: { 'X-Folio-Reader-Token': session.accessToken },
+        body: JSON.stringify({ assetSequence: last, progressBasisPoints: Math.round((last / session.assetCount) * 10000) }),
+      });
+    })().catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load this page.'); });
+    return () => { cancelled = true; urls.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [session, first, last]);
 
-  const progress = useMemo(() => session ? Math.round((sequence / session.assetCount) * 100) : 0, [session, sequence]);
+  const key = user && publication ? layerKey(user.id, publication.id) : '';
+  useEffect(() => {
+    if (!key) return;
+    try { setLayer(parseLayer(JSON.parse(localStorage.getItem(key) ?? 'null'))); setLoadedKey(key); }
+    catch { setError('Saved notes could not be read, so changes are not being saved.'); }
+  }, [key]);
+  useEffect(() => {
+    if (!key || loadedKey !== key) return;
+    try { localStorage.setItem(key, JSON.stringify(layer)); }
+    catch { setError('Browser storage is full or blocked. Your latest marks were not saved.'); }
+  }, [layer, key, loadedKey]);
+
+  const go = useCallback((target: number) => {
+    const n = Math.min(count, Math.max(1, Math.trunc(target) || 1));
+    if (view === 'book' && n !== sequence) setTurn(n > sequence ? 'next' : 'prev');
+    setSequence(n);
+  }, [count, view, sequence]);
+  const next = useCallback(() => { if (last < count) go(last + 1); }, [go, last, count]);
+  const prev = useCallback(() => { if (first > 1) go(first - 1); }, [go, first]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return;
+      if (e.key === 'ArrowRight') next();
+      if (e.key === 'ArrowLeft') prev();
+      if (e.key === 'Escape') setFull(false);
+    };
+    const onFull = () => { if (!document.fullscreenElement) setFull(false); };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFull);
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFull); };
+  }, [next, prev]);
+
+  // Falls back to a fixed overlay where the Fullscreen API is missing (iPhone).
+  function toggleFull() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (!full) void stage.current?.requestFullscreen?.().catch(() => undefined);
+    setFull(!full);
+  }
+
+  const setMarks = (n: number, change: (list: Stroke[]) => Stroke[]) =>
+    setLayer((l) => ({ ...l, marks: { ...l.marks, [n]: change(l.marks[n] ?? []) } }));
+
+  function draw(n: number, e: React.PointerEvent<SVGSVGElement>) {
+    if (!tool || tool === 'erase' || !e.isPrimary) return;
+    const svg = e.currentTarget;
+    const point = (ev: { clientX: number; clientY: number }) => {
+      const r = svg.getBoundingClientRect();
+      return [Math.round((ev.clientX - r.left) / r.width * 1000), Math.round((ev.clientY - r.top) / r.height * 1000)];
+    };
+    const stroke: Stroke = { t: tool, c: color, p: point(e) };
+    svg.setPointerCapture(e.pointerId);
+    setMarks(n, (list) => [...list, stroke]);
+    let current = stroke;
+    const move = (ev: PointerEvent) => {
+      const before = current;
+      const after = current = { ...before, p: [...before.p, ...point(ev)] };
+      setMarks(n, (list) => list.map((s) => (s === before ? after : s)));
+    };
+    const stop = () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', stop); svg.removeEventListener('pointercancel', stop); };
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', stop); svg.addEventListener('pointercancel', stop);
+  }
+
+  // The notes file carries marks only, never the manuscript.
+  function exportLayer() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ book: publication?.id, ...layer })], { type: 'application/json' }));
+    Object.assign(document.createElement('a'), { href: url, download: `${params.slug}-notes.json` }).click();
+    URL.revokeObjectURL(url);
+  }
+  async function importLayer(file?: File) {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data?.book !== publication?.id) throw new Error();
+      if (!window.confirm('Replace your current notes on this book with the ones in this file?')) return;
+      setLayer(parseLayer(data)); setShowLayer(true); setNotice('Notes added. Use “Show notes” to switch to a fresh copy.');
+    } catch { setError('That file is not a notes file for this book.'); }
+  }
 
   useEffect(() => {
     if (!session) return;
@@ -112,51 +184,6 @@ export default function ProtectedReaderPage() {
       }).catch(() => undefined);
     };
   }, [session]);
-
-  const refreshAnnotations = useCallback(async () => {
-    if (!session) return;
-    const saved = await apiRequest<ReaderAnnotations>(`/reader/sessions/${encodeURIComponent(session.sessionId)}/annotations`, {
-      headers: { 'X-Folio-Reader-Token': session.accessToken },
-    });
-    setAnnotations(saved);
-  }, [session]);
-
-  async function addBookmark() {
-    if (!session) return;
-    try {
-      await apiRequest(`/reader/sessions/${encodeURIComponent(session.sessionId)}/bookmarks`, {
-        method: 'POST', headers: { 'X-Folio-Reader-Token': session.accessToken },
-        body: JSON.stringify({ assetSequence: sequence, label: chapterTitle || `Section ${sequence}` }),
-      });
-      await refreshAnnotations(); setNotice('Bookmark saved.');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Bookmark could not be saved.'); }
-  }
-
-  async function addNote() {
-    if (!session || !note.trim()) return;
-    try {
-      await apiRequest(`/reader/sessions/${encodeURIComponent(session.sessionId)}/notes`, {
-        method: 'POST', headers: { 'X-Folio-Reader-Token': session.accessToken },
-        body: JSON.stringify({ assetSequence: sequence, content: note.trim() }),
-      });
-      setNote(''); await refreshAnnotations(); setNotice('Reading note saved.');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Note could not be saved.'); }
-  }
-
-  async function addHighlight() {
-    if (!session || session.assetKind !== 'EPUB_CHAPTER') return;
-    const selectedText = window.getSelection()?.toString().trim() ?? '';
-    if (!selectedText) { setError('Select a passage in the chapter before saving a highlight.'); return; }
-    const startOffset = chapterText.indexOf(selectedText);
-    if (startOffset < 0) { setError('The selected passage could not be located in this chapter.'); return; }
-    try {
-      await apiRequest(`/reader/sessions/${encodeURIComponent(session.sessionId)}/highlights`, {
-        method: 'POST', headers: { 'X-Folio-Reader-Token': session.accessToken },
-        body: JSON.stringify({ assetSequence: sequence, startOffset, endOffset: startOffset + selectedText.length, selectedText, color: '#f3d6a5' }),
-      });
-      window.getSelection()?.removeAllRanges(); await refreshAnnotations(); setNotice('Highlight saved.');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Highlight could not be saved.'); }
-  }
 
   async function closeReader() {
     if (session) await apiRequest(`/reader/sessions/${encodeURIComponent(session.sessionId)}`, { method: 'DELETE' }).catch(() => undefined);
@@ -172,34 +199,54 @@ export default function ProtectedReaderPage() {
     {!session && !error && <section className="reader-status"><div className="eyebrow">FOLIO Reader</div><h1>Preparing your reading space</h1><p>Checking your account, licence and reading entitlement.</p></section>}
     {error && !session && <section className="reader-status"><div className="eyebrow">Access check</div><h1>Reading access unavailable</h1><p className="form-error">{error}</p><p>Protected reading requires an active FOLIO account session and an active entitlement for this publication.</p><div className="actions"><Link className="primary" href="/login">Sign in</Link><Link className="secondary" href={`/catalogue/${params.slug}`}>Back to publication</Link></div></section>}
     {session && <>
-      <section className="reader-toolbar">
-        <div><small>Reading progress</small><strong>{progress}%</strong></div>
-        <div className="reader-progress-track"><span style={{ width: `${progress}%` }}/></div>
-        <button className="secondary" onClick={() => void addBookmark()}>Bookmark section</button>
-      </section>
       {error && <p className="reader-message reader-error">{error}</p>}
       {notice && <p className="reader-message reader-success">{notice}</p>}
-      <section className={`reader-stage ${session.assetKind === 'PDF_PAGE' ? 'reader-pdf' : 'reader-epub'}`}>
-        {busy && <div className="reader-loading">Loading protected content…</div>}
-        {!busy && imageUrl && <img className="reader-page-image" src={imageUrl} alt={`Page ${sequence} of ${session.title}`} />}
-        {!busy && chapterText && <article className="reader-chapter"><h1>{chapterTitle}</h1><div className="reader-chapter-text">{chapterText}</div></article>}
-        <div className="reader-watermark" aria-hidden="true">{session.watermark}</div>
-      </section>
-      <section className="reader-controls">
-        <button className="secondary" disabled={sequence <= 1 || busy} onClick={() => setSequence((value) => Math.max(1, value - 1))}>Previous</button>
-        <span>Section {sequence} of {session.assetCount}</span>
-        <button className="primary" disabled={sequence >= session.assetCount || busy} onClick={() => setSequence((value) => Math.min(session.assetCount, value + 1))}>Next</button>
-      </section>
+      <div ref={stage} className={`rd ${full ? 'rd-full' : ''}`}>
+        <div className="rd-bar">
+          {(['single', 'spread', 'book'] as View[]).map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{{ single: '1 page', spread: '2 pages', book: 'Book' }[v]}</button>)}
+          <button onClick={toggleFull}>{full ? 'Exit full screen' : 'Full screen'}</button>
+          <i />
+          {(Object.keys(TOOLS) as Tool[]).map((t) => <button key={t} aria-pressed={tool === t} onClick={() => { setTool(tool === t ? '' : t); setColor(TOOLS[t]); setShowLayer(true); }}>{{ highlight: 'Highlighter', marker: 'Marker', pencil: 'Pencil' }[t]}</button>)}
+          <input type="color" aria-label="Ink colour" value={color} onChange={(e) => setColor(e.target.value)} />
+          <button aria-pressed={tool === 'erase'} onClick={() => setTool(tool === 'erase' ? '' : 'erase')}>Eraser</button>
+          <i />
+          <button aria-pressed={layer.bookmarks.includes(sequence)} onClick={() => setLayer((l) => ({ ...l, bookmarks: l.bookmarks.includes(sequence) ? l.bookmarks.filter((n) => n !== sequence) : [...l.bookmarks, sequence].sort((a, b) => a - b) }))}>Bookmark p. {sequence}</button>
+          <form onSubmit={(e) => { e.preventDefault(); if (jump) go(Number(jump)); setJump(''); }}>
+            <input type="number" min={1} max={count} value={jump} onChange={(e) => setJump(e.target.value)} placeholder="Page" aria-label="Page number" /><button>Go</button>
+          </form>
+        </div>
+        <div className={`rd-book rd-${view} ${size === 2 ? 'rd-two' : ''}`} onContextMenu={(e) => e.preventDefault()}>
+          {visible.map((n) => <div className="rd-page" key={n}>
+            {!pages[n] && <p>Loading page {n}…</p>}
+            {pages[n]?.url && <img src={pages[n].url} alt={`Page ${n}`} draggable={false} />}
+            {pages[n]?.text !== undefined && <article><h2>{pages[n].title}</h2>{pages[n].text}</article>}
+            {pages[n] && <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className={tool ? 'rd-on' : ''} onPointerDown={(e) => draw(n, e)}>
+              {showLayer && (layer.marks[n] ?? []).map((s, i) => <polyline key={i} className={`rd-${s.t}`} stroke={s.c} points={s.p.join(' ')} onClick={() => { if (tool === 'erase') setMarks(n, (list) => list.filter((x) => x !== s)); }} />)}
+            </svg>}
+            <span className="rd-mark" aria-hidden="true">{session.watermark}</span>
+          </div>)}
+          {turn && view === 'book' && <div key={sequence} className={`rd-leaf rd-leaf-${turn}`} onAnimationEnd={() => setTurn('')} />}
+        </div>
+        <div className="rd-bar">
+          <button disabled={first <= 1} onClick={prev}>Previous</button>
+          <span>{visible.length > 1 ? `Pages ${first}–${last}` : `Page ${first}`} of {count}</span>
+          <button disabled={last >= count} onClick={next}>Next</button>
+        </div>
+      </div>
       <section className="reader-tools-grid">
         <div className="dashboard-panel">
-          <h2>Reading notes</h2>
-          <label className="reader-note-label">Add a note for this section<textarea value={note} onChange={(event) => setNote(event.target.value)} rows={4} maxLength={5000} placeholder="Write a private note…" /></label>
-          <div className="reader-actions-row"><button className="primary" disabled={!note.trim()} onClick={() => void addNote()}>Save note</button>{session.assetKind === 'EPUB_CHAPTER' && <button className="secondary" onClick={() => void addHighlight()}>Highlight selection</button>}</div>
-          {annotations.bookmarks.length > 0 && <div className="reader-annotation-list"><strong>Bookmarks</strong>{annotations.bookmarks.slice(0, 8).map((item) => <button key={item.id} onClick={() => setSequence(item.assetSequence)}>Section {item.assetSequence} · {item.label || 'Bookmark'}</button>)}</div>}
-          {annotations.highlights.length > 0 && <div className="reader-annotation-list"><strong>Highlights</strong>{annotations.highlights.slice(0, 8).map((item) => <p key={item.id}>“{item.selectedText}” <small>· Section {item.assetSequence}</small></p>)}</div>}
-          {annotations.notes.length > 0 && <div className="reader-annotation-list"><strong>Saved notes</strong>{annotations.notes.slice(0, 8).map((item) => <p key={item.id}>{item.content} <small>· Section {item.assetSequence}</small></p>)}</div>}
+          <h2>Your notes</h2>
+          <p>Saved only in this browser. Clearing browser data removes them.</p>
+          <label className="reader-note-label">Note for page {sequence}<textarea rows={4} maxLength={5000} disabled={!showLayer} value={showLayer ? layer.notes[sequence] ?? '' : ''} onChange={(e) => setLayer((l) => ({ ...l, notes: { ...l.notes, [sequence]: e.target.value } }))} /></label>
+          <div className="rd-bar">{layer.bookmarks.map((n) => <button key={n} onClick={() => go(n)}>Bookmark: p. {n}</button>)}</div>
+          <div className="rd-bar">
+            <label><input type="checkbox" checked={showLayer} onChange={(e) => setShowLayer(e.target.checked)} /> Show notes on pages</label>
+            <button onClick={exportLayer}>Save notes file to pass on</button>
+            <label className="rd-file">Add a notes file<input type="file" accept=".json" onChange={(e) => { void importLayer(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <button onClick={() => { if (window.confirm('Delete all your marks, notes and bookmarks for this book?')) setLayer(emptyLayer()); }}>Delete notes layer</button>
+          </div>
         </div>
-        <aside className="dashboard-panel reader-security-panel"><h2>Protected reading</h2><p>{session.securityNotice}</p><p>Content is delivered as private page images or plain-text reading sections. Your access is checked on each request and the original manuscript is not sent to your browser.</p><button className="text-button" onClick={() => void closeReader()}>End reading session</button></aside>
+        <aside className="dashboard-panel reader-security-panel"><h2>Protected reading</h2><p>{session.securityNotice}</p><button className="text-button" onClick={() => void closeReader()}>End reading session</button></aside>
       </section>
     </>}
   </main>;

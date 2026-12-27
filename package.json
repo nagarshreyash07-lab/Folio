@@ -23,7 +23,10 @@
     "notifications:worker": "pnpm --filter @folio/api worker:notifications",
     "ops:audit": "node scripts/phase14-static-audit.mjs",
     "db:baseline": "bash scripts/create-clean-baseline.sh",
-    "ops:acceptance": "bash scripts/phase14-acceptance.sh"
+    "ops:acceptance": "bash scripts/phase14-acceptance.sh",
+    "start:local": "node scripts/start-local.mjs",
+    "e2e:razorpay": "node scripts/e2e-razorpay.mjs",
+    "db:seed": "node scripts/seed-system-roles.cjs && node scripts/seed-catalogue.cjs && node scripts/seed-dev.cjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.0"
@@ -32,5 +35,10 @@
     "prisma": "6.19.0",
     "turbo": "2.5.0",
     "typescript": "5.8.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "@types/react": "~19.3.0"
+    }
   }
 }

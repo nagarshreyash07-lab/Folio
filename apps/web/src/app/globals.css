@@ -327,3 +327,26 @@ h1 { font-family: Georgia, serif; font-size: clamp(48px, 7vw, 78px); line-height
 .section-nav a[aria-current='page'] { color: var(--wine); font-weight: 700; }
 @media (max-width: 700px) { .site-header { padding: 0 19px; } }
 .auth-shell > .brand { display: none; }
+
+/* Design system: original pixel-block style. Square edges, hard shadows, readable body text. */
+:root { --ink: #1c2321; --muted: #47534d; --paper: #eef1e8; --surface: #fff; --wine: #2b6338; --gold: #8a5a00; --line: #b9c2b4; --danger: #a12b22; --pixel: 'Pixelify Sans', ui-monospace, monospace; }
+h1, h2, h3, .brand, .auth-title, .tile strong { font-family: var(--pixel); letter-spacing: 0; }
+h1, .auth-title { font-size: clamp(32px, 6vw, 56px); line-height: 1.15; }
+.primary, .secondary, .text-button, main button { min-height: 44px; align-items: center; justify-content: center; border-radius: 0; cursor: pointer; }
+.primary, .secondary, main button:not([class]) { border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+main button:not([class]), .secondary { background: var(--surface); color: var(--ink); padding: 8px 14px; }
+.primary:active, .secondary:active, main button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+main input:not([type=checkbox]), main select, main textarea { min-height: 44px; max-width: 100%; padding: 8px 10px; font: inherit; background: var(--surface); color: var(--ink); border: 2px solid var(--muted); border-radius: 0; }
+.dashboard-panel, .auth-card, .tile, dialog { background: var(--surface); border: 2px solid var(--ink); border-radius: 0; box-shadow: 4px 4px 0 var(--line); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.tile { display: grid; gap: 6px; padding: 20px; }
+.tile strong { font-size: 32px; }
+.form-error, .form-success { border-left: 6px solid currentColor; padding: 10px 14px; background: var(--surface); }
+.form-error { color: var(--danger); }
+.form-success { color: var(--wine); }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.section-nav { overflow-x: auto; white-space: nowrap; border-bottom: 2px solid var(--ink); }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 20; background: var(--surface); padding: 10px; }
+@media (max-width: 700px) { .dashboard-shell { padding-left: 16px; padding-right: 16px; } .publication-row { flex-wrap: wrap; gap: 10px; } .auth-card { padding: 22px; margin-top: 24px; } }

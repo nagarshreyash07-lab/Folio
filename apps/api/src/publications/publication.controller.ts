@@ -1,7 +1,5 @@
-import {
-  Body, Controller, Get, Param, Patch, Post, Put, Query, Req, Res,
-  UploadedFile, UseGuards, UseInterceptors,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req, Res,
+  UploadedFile, UseGuards, UseInterceptors, ParseUUIDPipe } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { UploadRateLimitGuard } from '../manuscripts/upload-rate-limit.guard';
@@ -84,7 +82,7 @@ export class CatalogueController {
 @Controller('authors')
 export class AuthorPublicController {
   constructor(private readonly publications: PublicationService) {}
-  @Get(':authorId') profile(@Param('authorId') authorId: string) {
+  @Get(':authorId') profile(@Param('authorId', ParseUUIDPipe) authorId: string) {
     return this.publications.getAuthorPage(authorId);
   }
 }

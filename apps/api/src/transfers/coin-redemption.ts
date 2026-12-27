@@ -11,7 +11,9 @@ export function redeemableMinor(priceMinor: bigint, balanceMinor: bigint, reques
 
 /** Debit when the order is created, in the same transaction. Overdraw throws. */
 export async function reserveCoins(tx: Prisma.TransactionClient, userId: string, orderId: string, amountMinor: bigint) {
-  if (amountMinor <= 0n) throw new Error('Coin amount must be positive.');
+  // Both checkouts call this when no coins are used.
+  if (amountMinor === 0n) return;
+  if (amountMinor < 0n) throw new Error('Coin amount must not be negative.');
   await postEntry(tx, { userId, category: 'REWARD', amountMinor: -amountMinor, reason: 'Coins used on a purchase', idempotencyKey: `redeem:${orderId}` });
 }
 

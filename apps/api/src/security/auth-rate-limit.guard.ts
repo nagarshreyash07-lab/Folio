@@ -22,7 +22,8 @@ export class AuthRateLimitGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const ip = request.ip || request.socket.remoteAddress || 'unknown';
     const identity = createHash('sha256').update(ip).digest('hex').slice(0, 32);
-    const route = request.path;
+    // Share the login budget across browser and mobile endpoints.
+    const route = request.path.replace(/\/auth\/mobile\/login$/, '/auth/login');
     // Add a privacy-preserving account dimension when an email is supplied. This
     // makes simple IP rotation less effective without placing email addresses in Redis keys.
     const email = typeof request.body?.email === 'string' ? request.body.email.trim().toLowerCase() : '';

@@ -25,7 +25,7 @@ export default function HomePage() {
         <article><h3>2. Pass on access</h3><p>After payment is confirmed, the buyer gets access and yours ends.</p></article>
         <article><h3>3. Earn</h3><p>Sellers and authors receive their shares. Buyers may receive reward coins.</p></article>
       </div>
-      <div className="actions"><a className="primary" href="/exchange">Browse resale listings</a></div>
+      <div className="actions"><a className="primary" href="/resale-market">Browse resale listings</a></div>
     </section>
     <section className="section" id="publish">
       <div className="eyebrow">For authors and publishers</div>

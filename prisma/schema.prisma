@@ -738,6 +738,7 @@ model OrderItem {
   platformCommissionBps Int
   commissionMinor       BigInt
   authorEarningsMinor   BigInt
+  buyerRewardMinor      BigInt           @default(0)
   currency              String           @db.VarChar(3)
   createdAt             DateTime         @default(now())
   order                 CommerceOrder    @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -881,6 +882,7 @@ model TransferListing {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   reservedUntil DateTime?
+  couponCode String? @unique @db.VarChar(16)
   entitlement Entitlement @relation(fields: [entitlementId], references: [id], onDelete: Restrict)
   seller User @relation("TransferListingSeller", fields: [sellerUserId], references: [id], onDelete: Restrict)
   publication Publication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
@@ -1092,4 +1094,42 @@ model WalletEntry {
   idempotencyKey String @unique @db.VarChar(120)
   createdAt DateTime @default(now())
   @@index([userId, category])
+}
+
+model Connection {
+  id String @id @default(uuid()) @db.Uuid
+  requesterId String @db.Uuid
+  addresseeId String @db.Uuid
+  pairKey String @unique
+  accepted Boolean @default(false)
+  requesterReadAt DateTime?
+  addresseeReadAt DateTime?
+  createdAt DateTime @default(now())
+  messages DirectMessage[]
+}
+model DirectMessage {
+  id String @id @default(uuid()) @db.Uuid
+  connectionId String @db.Uuid
+  senderId String @db.Uuid
+  body String @db.VarChar(2000)
+  createdAt DateTime @default(now())
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  @@index([connectionId, createdAt])
+}
+model AuthorPayout {
+  id String @id @default(uuid()) @db.Uuid
+  authorUserId String @db.Uuid
+  paidById String @db.Uuid
+  amountMinor BigInt
+  reference String @unique @db.VarChar(100)
+  createdAt DateTime @default(now())
+  @@index([authorUserId])
+}
+
+model UserBlock {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
 }

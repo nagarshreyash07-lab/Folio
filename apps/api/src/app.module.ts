@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AppVersionController } from './app-version/app-version.controller';
 import { HealthController } from './health.controller';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
@@ -15,6 +16,7 @@ import { TransfersModule } from './transfers/transfers.module';
 import { CommunityModule } from './community/community.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AdminModule } from './admin/admin.module';
+import { SocialModule } from './social/social.module';
 
-@Module({ imports: [DatabaseModule, CacheModule, SecurityModule, AuthModule, ProfilesModule, ManuscriptsModule, LicenceModule, PublicationsModule, ReaderModule, EntitlementsModule, PaymentsModule, TransfersModule, NotificationsModule, CommunityModule, AdminModule], controllers: [HealthController] })
+@Module({ imports: [DatabaseModule, CacheModule, SecurityModule, AuthModule, ProfilesModule, ManuscriptsModule, LicenceModule, PublicationsModule, ReaderModule, EntitlementsModule, PaymentsModule, TransfersModule, NotificationsModule, CommunityModule, AdminModule, SocialModule], controllers: [HealthController, AppVersionController] })
 export class AppModule {}

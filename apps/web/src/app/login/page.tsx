@@ -22,7 +22,7 @@ export default function LoginPage() {
       if (await refresh() === null) throw new Error('Your password was accepted, but the browser did not keep the sign-in cookie. Open the site at the same address as WEB_URL (for example localhost, not 127.0.0.1).');
       const next = new URLSearchParams(window.location.search).get('next');
       // Only same-site paths, so a crafted link cannot send people elsewhere after sign-in.
-      router.replace(next && /^\/(?![\/\\])/.test(next) ? next : '/account');
+      router.replace(next && /^\/(?![\/\\])/.test(next) ? next : '/me');
     } catch (err) { setError(err instanceof Error ? err.message : 'Unable to sign in.'); }
     finally { setBusy(false); }
   }

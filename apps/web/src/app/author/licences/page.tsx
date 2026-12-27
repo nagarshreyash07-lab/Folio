@@ -20,6 +20,8 @@ export default function AuthorLicencesPage() {
   const [manuscripts, setManuscripts] = useState<Manuscript[]>([]);
   const [applications, setApplications] = useState<LicenceApplication[]>([]);
   const [publicationId, setPublicationId] = useState('');
+  // Preselect the book when arriving from "Your books".
+  useEffect(() => { setPublicationId(new URLSearchParams(window.location.search).get('book') ?? ''); }, []);
   const [licenceType, setLicenceType] = useState('ORIGINAL_WORK');
   const [rightsHolderName, setRightsHolderName] = useState('');
   const [ownershipBasis, setOwnershipBasis] = useState('AUTHOR_CREATED');

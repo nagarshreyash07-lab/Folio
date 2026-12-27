@@ -1,3 +1,4 @@
+import { UserRateLimit } from '../security/user-rate-limit.guard';
 import { Body, Controller, Get, Param, ParseIntPipe, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request } from 'express';
@@ -20,15 +21,15 @@ export class PublicReviewsController {
 @UseGuards(SessionGuard)
 export class MyReviewsController {
   constructor(private readonly community: CommunityService) {}
-  @Post(':publicationId') create(@Req() req: Request, @Param('publicationId', new ParseUUIDPipe()) id: string, @Body() dto: ReviewDto) { return this.community.submitReview(req.user!.id, id, dto); }
-  @Post(':reviewId/response') respond(@Req() req: Request, @Param('reviewId', new ParseUUIDPipe()) id: string, @Body() dto: TextDto) { return this.community.respond(req.user!.id, id, dto.response); }
-  @Post(':reviewId/report') report(@Req() req: Request, @Param('reviewId', new ParseUUIDPipe()) id: string, @Body() dto: ReportDto) { return this.community.reportReview(req.user!.id, id, dto.reason, dto.details); }
+  @UseGuards(UserRateLimit('review', 10, 3600)) @Post(':publicationId') create(@Req() req: Request, @Param('publicationId', new ParseUUIDPipe()) id: string, @Body() dto: ReviewDto) { return this.community.submitReview(req.user!.id, id, dto); }
+  @UseGuards(UserRateLimit('review-response', 20, 3600)) @Post(':reviewId/response') respond(@Req() req: Request, @Param('reviewId', new ParseUUIDPipe()) id: string, @Body() dto: TextDto) { return this.community.respond(req.user!.id, id, dto.response); }
+  @UseGuards(UserRateLimit('report', 10, 3600)) @Post(':reviewId/report') report(@Req() req: Request, @Param('reviewId', new ParseUUIDPipe()) id: string, @Body() dto: ReportDto) { return this.community.reportReview(req.user!.id, id, dto.reason, dto.details); }
 }
 @Controller('me/reports/users')
 @UseGuards(SessionGuard)
 export class UserReportsController {
   constructor(private readonly community: CommunityService) {}
-  @Post(':userId') report(@Req() req: Request, @Param('userId', new ParseUUIDPipe()) id: string, @Body() dto: ReportDto) { return this.community.reportUser(req.user!.id, id, dto.reason, dto.details); }
+  @UseGuards(UserRateLimit('report', 10, 3600)) @Post(':userId') report(@Req() req: Request, @Param('userId', new ParseUUIDPipe()) id: string, @Body() dto: ReportDto) { return this.community.reportUser(req.user!.id, id, dto.reason, dto.details); }
 }
 @Controller('admin/moderation')
 @UseGuards(SessionGuard, RolesGuard)

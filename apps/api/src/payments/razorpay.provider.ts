@@ -46,6 +46,11 @@ export class RazorpayProvider {
     return this.request<RazorpayPayment>(`/payments/${encodeURIComponent(paymentId)}`, { method: 'GET' });
   }
 
+  async fetchOrderPayments(providerOrderId: string): Promise<{ items: RazorpayPayment[] }> {
+    if (!/^order_[A-Za-z0-9]+$/.test(providerOrderId)) throw new ServiceUnavailableException('Payment order reference is invalid.');
+    return this.request<{ items: RazorpayPayment[] }>(`/orders/${encodeURIComponent(providerOrderId)}/payments`, { method: 'GET' });
+  }
+
   async createRefund(input: { paymentId: string; amountMinor: bigint; currency: string; receipt: string; orderId: string }): Promise<RazorpayRefund> {
     const amount = toSafeProviderAmount(input.amountMinor);
     const refund = await this.request<RazorpayRefund>(`/payments/${encodeURIComponent(input.paymentId)}/refund`, {

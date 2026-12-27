@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
-import styles from '../../wallet/wallet.module.css';
+import styles from '@/app/me/wallet/wallet.module.css';
 
 type Row = { id: string; status: string; amountMinor: string; userId: string; createdAt: string };
 
