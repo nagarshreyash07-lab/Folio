@@ -4,7 +4,7 @@ export type Asset = { kind: 'image'; uri: string } | { kind: 'text'; text: strin
 const path = (s: ReadingSession) => `/reader/sessions/${encodeURIComponent(s.sessionId)}`;
 const headers = (s: ReadingSession) => ({ 'X-Folio-Reader-Token': s.accessToken });
 // Convert bytes in memory only. Never write a manuscript or a URL to storage.
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   let out = '';
   for (let i = 0; i < bytes.length; i += 3) {

@@ -200,6 +200,7 @@ model User {
   highlights Highlight[]
   readingNotes ReadingNote[]
   orders CommerceOrder[]
+  giftOrders CommerceOrder[] @relation("GiftRecipient")
   refundsRequested Refund[] @relation("RefundRequester")
   authoredOrderItems OrderItem[] @relation("OrderItemAuthor")
   royalties Royalty[] @relation("AuthorRoyalties")
@@ -221,6 +222,9 @@ model User {
   userReportModerations UserReport[] @relation("UserReportModerator")
   moderationActions ModerationAction[] @relation("ModerationActionModerator")
   transferSettlements TransferSettlement[] @relation("TransferSettlementSeller")
+  coinWithdrawals CoinWithdrawal[]
+  disputes Dispute[]
+  offlineLicences OfflineLicence[]
   @@index([status, createdAt])
 }
 
@@ -252,6 +256,7 @@ model UserRole {
 }
 
 model Publication {
+  offlineLicences OfflineLicence[]
   id          String            @id @default(uuid()) @db.Uuid
   creatorId   String            @db.Uuid
   title       String
@@ -697,6 +702,7 @@ model AuthToken {
 
 
 model CommerceOrder {
+  disputes Dispute[]
   id                       String          @id @default(uuid()) @db.Uuid
   orderNumber              String          @unique @db.VarChar(40)
   userId                   String          @db.Uuid
@@ -714,6 +720,8 @@ model CommerceOrder {
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
   user                     User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  giftRecipientId          String?         @db.Uuid
+  giftRecipient            User?           @relation("GiftRecipient", fields: [giftRecipientId], references: [id], onDelete: Restrict)
   items                    OrderItem[]
   payments                 PaymentAttempt[]
   refunds                  Refund[]
@@ -721,6 +729,7 @@ model CommerceOrder {
   transferSettlements      TransferSettlement[] @relation("TransferSettlementOrder")
   isResale                 Boolean         @default(false)
   sellerProceedsMinor      BigInt          @default(0)
+  buyerRewardMinor         BigInt          @default(0)
   @@unique([userId, idempotencyKey])
   @@index([userId, status, createdAt])
   @@index([status, createdAt])
@@ -1057,6 +1066,7 @@ model TransferSettlement {
   authorRoyaltyMinor  BigInt
   platformFeeMinor    BigInt
   sellerProceedsMinor BigInt
+  buyerRewardMinor    BigInt    @default(0)
   currency            String    @db.VarChar(3)
   status              String    @default("HELD") @db.VarChar(20)
   externalReference   String?   @db.VarChar(120)
@@ -1132,4 +1142,87 @@ model UserBlock {
   createdAt DateTime @default(now())
   @@id([blockerId, blockedId])
   @@index([blockedId])
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+/// One row (id = 1). Which coin sources may be withdrawn. Both off until the owner decides.
+model CoinSettings {
+  id                       Int      @id @default(1)
+  withdrawSellerCoins      Boolean  @default(false)
+  withdrawBuyerRewardCoins Boolean  @default(false)
+  updatedById              String?  @db.Uuid
+  updatedAt                DateTime @default(now()) @updatedAt
+}
+
+model CoinWithdrawal {
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @db.Uuid
+  amountMinor       BigInt
+  upiId             String           @db.VarChar(120)
+  status            WithdrawalStatus @default(REQUESTED)
+  idempotencyKey    String           @db.VarChar(100)
+  externalReference String?          @unique @db.VarChar(120)
+  reason            String?          @db.VarChar(500)
+  decidedById       String?          @db.Uuid
+  paidById          String?          @db.Uuid
+  paidAt            DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  user              User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, createdAt])
+}
+
+/// A device's right to keep an encrypted copy of one book for seven days at a time. No key is stored.
+model OfflineLicence {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  publicationId String      @db.Uuid
+  deviceId      String      @db.Uuid
+  deviceName    String      @db.VarChar(80)
+  platform      String      @db.VarChar(16)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// USER (removed the download), ADMIN (stays blocked) or ACCESS (ownership or rights ended).
+  revokedBy     String?     @db.VarChar(16)
+  createdAt     DateTime    @default(now())
+  renewedAt     DateTime    @default(now())
+  user          User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, publicationId, deviceId])
+  @@index([publicationId])
+}
+
+enum DisputeStatus {
+  OPEN
+  RESOLVED
+  REJECTED
+}
+
+/// A buyer's problem with an order. Deciding it never moves money; refunds stay a separate step.
+model Dispute {
+  id           String        @id @default(uuid()) @db.Uuid
+  orderId      String        @db.Uuid
+  userId       String        @db.Uuid
+  reason       String        @db.VarChar(1000)
+  status       DisputeStatus @default(OPEN)
+  resolution   String?       @db.VarChar(1000)
+  resolvedById String?       @db.Uuid
+  resolvedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  order        CommerceOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }

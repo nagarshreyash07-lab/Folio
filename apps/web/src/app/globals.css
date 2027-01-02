@@ -350,3 +350,49 @@ main input:not([type=checkbox]), main select, main textarea { min-height: 44px; 
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; z-index: 20; background: var(--surface); padding: 10px; }
 @media (max-width: 700px) { .dashboard-shell { padding-left: 16px; padding-right: 16px; } .publication-row { flex-wrap: wrap; gap: 10px; } .auth-card { padding: 22px; margin-top: 24px; } }
+
+/* FOLIO polish layer: burgundy and ivory, readable type, small pixel details */
+:root { --ink: #251c1b; --muted: #665a54; --paper: #f8f4ea; --surface: #fffcf5; --wine: #702d3b; --gold: #8a5a00; --line: #e0d3c0; --pixel: Georgia, 'Times New Roman', serif; }
+body { background: var(--paper); color: var(--ink); }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(1.6rem, 3.5vw, 2.3rem); }
+.site-header { border-bottom: 0; background-color: var(--surface); box-shadow: 0 1px 0 var(--line); }
+.site-header::after { content: ''; display: block; height: 4px; background: repeating-linear-gradient(90deg, var(--wine) 0 8px, var(--gold) 8px 12px, transparent 12px 16px); }
+.primary, .secondary { border-radius: 4px; min-height: 40px; transition: transform .12s, box-shadow .12s, background-color .12s; }
+.primary { background: var(--wine); border-color: var(--wine); color: #fff; box-shadow: 3px 3px 0 #3f151f; }
+.secondary { background: var(--surface); border: 1px solid var(--wine); color: var(--wine); }
+.primary:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 #3f151f; }
+.primary:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #3f151f; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+input, select, textarea { border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+tbody tr:hover { background: #f3eadb; }
+.metric-grid { gap: 10px; }
+.metric-card { padding: 12px 14px; gap: 4px; border-radius: 4px; background: var(--surface); border-top: 3px solid var(--wine); }
+.metric-card strong { font-size: 24px; }
+.financial-row { padding: 12px 0; gap: 8px; }
+.dashboard-panel, .session-panel, .review-item, .library-card, .auth-card, .tile { border-radius: 4px; border-color: var(--line); background-color: var(--surface); }
+.tiles { gap: 10px; }
+.tile { padding: 14px; }
+.book-cover, .detail-cover, .library-cover { box-shadow: 4px 4px 0 var(--line); }
+.status-pill, .pill { border-radius: 2px; }
+.form-success, .form-error { padding: 8px 12px; border-left: 4px solid currentColor; }
+@media (max-width: 640px) { .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } table { display: block; overflow-x: auto; } }
+@media (prefers-reduced-motion: no-preference) {
+  .form-success, .form-error { animation: folio-in .2s ease-out; }
+  @keyframes folio-in { from { opacity: 0; transform: translateY(4px); } }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.folio-dialog { border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--wine); background: #fffaf0; color: var(--ink); padding: 24px; width: min(440px, calc(100vw - 32px)); }
+.folio-dialog::backdrop { background: rgba(40, 12, 20, 0.55); }
+.folio-dialog h2 { margin-top: 0; }
+.folio-dialog-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+
+.offline-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.offline-page { position: relative; user-select: none; max-width: 760px; margin: 0 auto 16px; background: #fffaf0; border: 2px solid var(--ink); }
+.offline-page img { display: block; width: 100%; height: auto; }
+.offline-text { white-space: pre-wrap; padding: 24px; line-height: 1.7; font-size: 1.1rem; }
+.offline-mark { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 11px; opacity: 0.6; white-space: nowrap; pointer-events: none; }

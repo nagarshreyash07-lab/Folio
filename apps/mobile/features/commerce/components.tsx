@@ -15,7 +15,7 @@ export function useCommerceAction() {
  async function run(action: () => Promise<string>) {
   if (running.current) return; running.current = true; setBusy(true); setMessage(''); setFailed(false);
   try { setMessage(await action()); } catch (e) { setFailed(true); setMessage(e instanceof Error ? e.message : 'Request failed. Check your orders before retrying.'); }
-  finally { await Promise.all(['orders','library','wallet','listings','mine','gifts'].map(key => client.invalidateQueries({ queryKey: [key] }))); running.current = false; setBusy(false); }
+  finally { await Promise.all(['orders','library','wallet','listings','mine'].map(key => client.invalidateQueries({ queryKey: [key] }))); running.current = false; setBusy(false); }
  }
  return { user, busy, message, failed, run };
 }
@@ -24,12 +24,6 @@ export function BuyButton({ id, title, kind = 'book', price }: { id: string; tit
  const wallet = useQuery({ queryKey: ['wallet', a.user?.id], queryFn: commerce.wallet, enabled: !!a.user });
  const coins = /^\d+$/.test(wallet.data?.balanceMinor ?? '') && BigInt(wallet.data!.balanceMinor) > 0n ? wallet.data!.balanceMinor : null;
  return <>{coins && <Action secondary title={`${useCoins ? '☑' : '☐'} Use my coins (${priceLabel(coins, 'INR')})`} onPress={() => setUseCoins(v => !v)} />}<Action title={a.busy ? 'Processing…' : 'Buy with Razorpay'} disabled={a.busy} onPress={() => confirm('Confirm purchase', `${title} · ${price}. The server determines the final amount.`, () => { if (a.user) void a.run(() => pay(a.user!.id, kind, id, title, useCoins && coins ? coins : undefined)); })} />{a.message && <Notice error={a.failed}>{a.message}</Notice>}</>;
-}
-export function GiftButton({ publicationId, title, price }: { publicationId: string; title: string; price: string }) {
- const a = useCommerceAction(); const [selected, setSelected] = useState('');
- const q = useQuery({ queryKey: ['connections', a.user?.id], queryFn: commerce.connections, enabled: !!a.user });
- return <><Heading>Gift with coins</Heading><QueryState loading={q.isLoading} error={q.error} retry={() => void q.refetch()}>{(q.data ?? []).filter(c => c.accepted).map(c => <Action key={c.id} secondary={selected !== c.id} title={c.name} onPress={() => setSelected(c.id)} />)}{!(q.data ?? []).some(c => c.accepted) && <Copy>No accepted connections.</Copy>}</QueryState>
- <Action title="Gift book" disabled={!selected || a.busy} onPress={() => confirm('Confirm gift', `Send ${title} to this connection? Cost: ${price} in coins.`, () => { if (a.user) void a.run(async () => { await withKey(a.user!.id, 'gift', `${publicationId}.${selected}`, key => commerce.gift(selected, publicationId, key)); return 'Gift confirmed by FOLIO.'; }); })} />{a.message && <Notice error={a.failed}>{a.message}</Notice>}</>;
 }
 export function ListButton({ item }: { item: LibraryItem }) {
  const [price, setPrice] = useState(''); const a = useCommerceAction();

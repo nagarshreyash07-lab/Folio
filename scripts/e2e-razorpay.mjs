@@ -18,7 +18,7 @@ const stop = (message) => { console.error(`\nSTOPPED: ${message}`); process.exit
 if (env.NODE_ENV === 'production') stop('not for production.');
 if (!env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) stop('RAZORPAY_KEY_ID in .env must be a TEST key (rzp_test_...).');
 if (!env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) stop('set RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET (any long random text) in .env.');
-if (env.FOLIO_RESALE_ENABLED !== 'true' || !env.FOLIO_RESALE_AUTHOR_ROYALTY_BPS || !env.FOLIO_RESALE_PLATFORM_FEE_BPS) stop('set FOLIO_RESALE_ENABLED=true, FOLIO_RESALE_AUTHOR_ROYALTY_BPS=4000 and FOLIO_RESALE_PLATFORM_FEE_BPS=1000 in .env, then restart the site.');
+if (env.FOLIO_RESALE_ENABLED !== 'true') stop('set FOLIO_RESALE_ENABLED=true in .env, then restart the site.');
 if (!env.SEED_PASSWORD) stop('set SEED_PASSWORD in .env to the password of the @folio.local test accounts.');
 
 const API = env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
@@ -193,13 +193,13 @@ await denied(reader1, 'GET', '/manuscripts/me', undefined, 'a reader using autho
 
 step('Publish two books (upload, scan, rights, review)');
 const bookA = await publishBook(people, 'resale', 50000);
-const bookB = await publishBook(people, 'gift', 10000);
+const bookB = await publishBook(people, 'coins', 10000);
 
 step('New purchase');
 const first = await must(reader1, 'POST', '/payments/checkout', { publicationId: bookA.id, idempotencyKey: randomUUID() });
 await payAndVerify(reader1, reader2, first, 'Buy book A');
 check('buyer has the book', await has(reader1, bookA.id));
-const share = Number(env.FOLIO_SPLIT_NEW_FOLIO_BPS ?? 8500);
+const share = Number(env.FOLIO_SPLIT_NEW_FOLIO_BPS || 1000);
 check('author royalty follows the configured split', Number((await royalties(author, bookA.title))[0]?.netMinor) === 50000 - (50000 * share) / 10000);
 
 step('Protected reading');
@@ -232,7 +232,7 @@ if (session1.status < 300) await denied(reader1, 'GET', `/reader/sessions/${sess
 const refundResold = await call(admin, 'POST', `/admin/payments/orders/${first.orderId}/refunds`, { amountMinor: '50000', reason: 'E2E: must be refused', idempotencyKey: randomUUID() });
 check('a resold copy cannot be refunded to its seller', refundResold.status === 409, `(got ${refundResold.status})`);
 
-step('Gift with coins');
+step('Connections');
 const link = await call(reader1, 'POST', '/me/connections', { userId: reader2.id });
 if (![201, 200, 409].includes(link.status)) stop(`connection request failed: ${JSON.stringify(link.data)}`);
 let pair = (await must(reader2, 'GET', '/me/connections'));
@@ -240,23 +240,6 @@ for (const c of pair.filter((c) => c.incoming)) await must(reader2, 'POST', `/me
 const connection = (await must(reader1, 'GET', '/me/connections')).find((c) => c.accepted);
 if (!connection) stop('reader1 and reader2 are not connected.');
 await denied(author, 'GET', `/me/connections/${connection.id}/messages`, undefined, "reading other people's chat");
-await denied(author, 'POST', '/payments/gifts', { connectionId: connection.id, publicationId: bookB.id, idempotencyKey: randomUUID() }, 'gifting through a connection you are not in');
-const beforeGift = await coins(reader1);
-const giftKey = randomUUID();
-const gift = { connectionId: connection.id, publicationId: bookB.id, idempotencyKey: giftKey };
-await must(reader1, 'POST', '/payments/gifts', gift);
-await must(reader1, 'POST', '/payments/gifts', gift);
-check('coins are taken once for a repeated gift request', beforeGift - (await coins(reader1)) === 10000);
-check('recipient has the gift', await has(reader2, bookB.id));
-const giftOrder = (await must(admin, 'GET', '/admin/payments/gifts')).find((g) => g.title === bookB.title);
-await denied(reader1, 'POST', `/admin/payments/gifts/${giftOrder.id}/reverse`, { reason: 'E2E reader attempt' }, 'a reader reversing a gift');
-await must(admin, 'POST', `/admin/payments/gifts/${giftOrder.id}/reverse`, { reason: 'E2E gift reversal' });
-check('gift reversal returns coins and removes access', (await coins(reader1)) === beforeGift && !(await has(reader2, bookB.id)));
-
-const sent = (await must(reader1, 'GET', '/payments/my-gifts')).find((g) => g.title === bookB.title);
-const got = (await must(reader2, 'GET', '/payments/my-gifts')).find((g) => g.title === bookB.title);
-check('both sides see the gift, marked reversed', sent?.direction === 'SENT' && got?.direction === 'RECEIVED' && sent.reversed);
-check("others do not see it", !(await must(author, 'GET', '/payments/my-gifts')).some((g) => g.title === bookB.title));
 check('admin refund list loads', Array.isArray(await must(admin, 'GET', '/admin/finance/orders')));
 check('moderation queue loads', Array.isArray((await must(admin, 'GET', '/admin/moderation/queue')).userReports));
 

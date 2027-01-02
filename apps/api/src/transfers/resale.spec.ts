@@ -38,10 +38,11 @@ const order = { id: 'o', userId: 'buyer', item: { id: 'i', publicationId: 'p', p
 const owner = (db: any, userId: string) => db.seed.entitlement.find((e: any) => e.userId === userId);
 
 describe('resale configuration and split', () => {
-  it('is disabled unless explicitly enabled with valid rates', () => {
+  it('is disabled unless explicitly enabled, and takes its rates from the revenue shares', () => {
     expect(resaleConfig({})).toBe(null);
-    expect(resaleConfig({ FOLIO_RESALE_ENABLED: 'true' })).toBe(null);
-    expect(resaleConfig({ FOLIO_RESALE_ENABLED: 'true', FOLIO_RESALE_AUTHOR_ROYALTY_BPS: '9000', FOLIO_RESALE_PLATFORM_FEE_BPS: '1000' })).toBe(null);
+    expect(resaleConfig({ FOLIO_RESALE_ENABLED: 'true' })).toEqual({ authorRoyaltyBps: 4000, platformFeeBps: 1000 });
+    expect(resaleConfig({ FOLIO_RESALE_ENABLED: 'true', FOLIO_SPLIT_RESALE_SELLER_BPS: '3500' })).toEqual({ authorRoyaltyBps: 4000, platformFeeBps: 1500 });
+    expect(() => resaleConfig({ FOLIO_RESALE_ENABLED: 'true', FOLIO_SPLIT_RESALE_SELLER_BPS: '9000' })).toThrow();
   });
   it('never loses or creates a paisa', () => {
     const s = splitResale(999n, { authorRoyaltyBps: 1500, platformFeeBps: 1000 });

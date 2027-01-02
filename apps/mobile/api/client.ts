@@ -11,7 +11,7 @@ export const tokenStore = {
   clear: () => SecureStore.deleteItemAsync(TOKEN_KEY),
 };
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number) { super(message); }
+  constructor(message: string, public readonly status: number, public readonly code?: string) { super(message); }
 }
 function baseUrl(): string {
   const url = Constants.expoConfig?.extra?.apiUrl;
@@ -45,7 +45,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, aut
     if (me?.status === 401) signedOut?.();
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(typeof payload.message === 'string' ? payload.message : Array.isArray(payload.message) ? payload.message.join(' ') : `Request failed (${response.status}).`, response.status);
+  if (!response.ok) throw new ApiError(typeof payload.message === 'string' ? payload.message : Array.isArray(payload.message) ? payload.message.join(' ') : `Request failed (${response.status}).`, response.status, typeof payload.code === 'string' ? payload.code : undefined);
   return payload as T;
 }
 export const authApi = {

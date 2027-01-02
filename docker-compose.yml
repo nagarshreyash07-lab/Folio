@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: folio_dev_only
       POSTGRES_DB: folio
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - folio_postgres:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "6380:6379"
     volumes:
       - folio_redis:/data
     healthcheck:
@@ -38,8 +38,8 @@ services:
       MINIO_ROOT_USER: folio_local
       MINIO_ROOT_PASSWORD: replace_this_local_password
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "9002:9000"
+      - "9003:9001"
     volumes:
       - folio_minio:/data
 
@@ -47,7 +47,7 @@ services:
     image: clamav/clamav:1.4
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3310:3310"
+      - "127.0.0.1:3311:3310"
     volumes:
       - folio_clamav:/var/lib/clamav
 

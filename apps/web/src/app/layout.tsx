@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { SessionProvider } from '@/components/session';
+import OfflineKeeper from '@/components/offline-keeper';
 import SiteHeader from '@/components/site-header';
 
 export const metadata: Metadata = {
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" /><a className="skip" href="#content">Skip to content</a><SessionProvider><SiteHeader /><div id="content">{children}</div></SessionProvider></body></html>;
+  return <html lang="en"><body><a className="skip" href="#content">Skip to content</a><SessionProvider><OfflineKeeper /><SiteHeader /><div id="content">{children}</div></SessionProvider></body></html>;
 }

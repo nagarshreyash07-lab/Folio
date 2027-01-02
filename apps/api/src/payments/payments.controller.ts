@@ -1,6 +1,6 @@
 import { UserRateLimit } from '../security/user-rate-limit.guard';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
-import { IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsOptional, IsString, IsUUID, Length, Matches, MaxLength, MinLength } from 'class-validator';
 import type { Request } from 'express';
 import { SessionGuard } from '../auth/session.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -21,8 +21,17 @@ class ResaleCheckoutDto {
   @Matches(/^[0-9]+$/)
   coinMinor?: string;
 }
-class GiftDto { @IsUUID() connectionId!: string; @IsUUID() publicationId!: string; @IsUUID() idempotencyKey!: string; }
 class SellerPaidDto { @IsString() @Length(3, 120) externalReference!: string; }
+class GiftCheckoutDto {
+  @IsUUID() recipientUserId!: string;
+  @IsUUID() publicationId!: string;
+  @IsString() @MinLength(16) @MaxLength(100) @Matches(/^[A-Za-z0-9._:-]+$/) idempotencyKey!: string;
+}
+class CoinGiftDto {
+  @IsUUID() connectionId!: string;
+  @IsUUID() publicationId!: string;
+  @IsString() @MinLength(16) @MaxLength(100) @Matches(/^[A-Za-z0-9._:-]+$/) idempotencyKey!: string;
+}
 
 type WebhookRequest = Request & { rawBody?: Buffer };
 
@@ -43,16 +52,20 @@ export class PaymentAccountController {
     return this.payments.syncOrder(request.user!.id, orderId);
   }
 
-  @Post('gifts')
-  @UseGuards(UserRateLimit('gift', 10, 600))
-  gift(@Req() request: Request, @Body() dto: GiftDto) {
-    return this.payments.giftWithCoins(request.user!.id, dto.connectionId, dto.publicationId, dto.idempotencyKey);
-  }
-
   @Post('resale-checkout')
   @UseGuards(UserRateLimit('checkout', 20, 600))
   resaleCheckout(@Req() request: Request, @Body() dto: ResaleCheckoutDto) {
     return this.payments.createResaleCheckout(request.user!.id, dto.listingId, dto.idempotencyKey, dto.coinMinor);
+  }
+
+  @Post('gifts/checkout')
+  giftCheckout(@Req() request: Request, @Body() dto: GiftCheckoutDto) {
+    return this.payments.createGiftCheckout(request.user!.id, dto);
+  }
+
+  @Post('gifts')
+  coinGift(@Req() request: Request, @Body() dto: CoinGiftDto) {
+    return this.payments.createCoinGift(request.user!.id, dto);
   }
 
   @Post('orders/:orderId/verify')
@@ -62,9 +75,6 @@ export class PaymentAccountController {
 
   @Get('orders')
   orders(@Req() request: Request) { return this.payments.getMyOrders(request.user!.id); }
-
-  @Get('my-gifts')
-  myGifts(@Req() request: Request) { return this.payments.getMyGifts(request.user!.id); }
 
   @Get('earnings')
   earnings(@Req() request: Request) { return this.payments.getAuthorEarnings(request.user!.id); }

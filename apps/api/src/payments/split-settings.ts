@@ -13,7 +13,7 @@ export function getSplits(env: Record<string, string | undefined> = process.env)
     resaleSellerBps: read('FOLIO_SPLIT_RESALE_SELLER_BPS', 4000),
     resaleBuyerBps: read('FOLIO_SPLIT_RESALE_BUYER_BPS', 1000),
     resaleAuthorBps: read('FOLIO_SPLIT_RESALE_AUTHOR_BPS', 4000),
-    freshFolioBps: read('FOLIO_SPLIT_NEW_FOLIO_BPS', 8500),
+    freshFolioBps: read('FOLIO_SPLIT_NEW_FOLIO_BPS', 1000),
   };
   if (splits.resaleSellerBps + splits.resaleBuyerBps + splits.resaleAuthorBps > 10_000) throw new Error('The resale shares add up to more than 100%.');
   return splits;

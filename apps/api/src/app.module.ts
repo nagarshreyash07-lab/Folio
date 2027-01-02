@@ -17,6 +17,9 @@ import { CommunityModule } from './community/community.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AdminModule } from './admin/admin.module';
 import { SocialModule } from './social/social.module';
+import { WithdrawalsModule } from './withdrawals/withdrawals.module';
+import { OfflineModule } from './offline/offline.module';
+import { TrustModule } from './trust/trust.module';
 
-@Module({ imports: [DatabaseModule, CacheModule, SecurityModule, AuthModule, ProfilesModule, ManuscriptsModule, LicenceModule, PublicationsModule, ReaderModule, EntitlementsModule, PaymentsModule, TransfersModule, NotificationsModule, CommunityModule, AdminModule, SocialModule], controllers: [HealthController, AppVersionController] })
+@Module({ imports: [DatabaseModule, CacheModule, SecurityModule, AuthModule, ProfilesModule, ManuscriptsModule, LicenceModule, PublicationsModule, ReaderModule, EntitlementsModule, PaymentsModule, TransfersModule, NotificationsModule, CommunityModule, AdminModule, SocialModule, WithdrawalsModule, OfflineModule, TrustModule], controllers: [HealthController, AppVersionController] })
 export class AppModule {}

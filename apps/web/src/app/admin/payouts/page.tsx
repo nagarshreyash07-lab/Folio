@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import { useDialog } from '@/components/dialog';
 
 type Row = { authorUserId: string; email?: string; earnedMinor: string; owedMinor: string; awaitingMinor: string; awaitingIds: string[] };
 const rupees = (m: string) => `₹${(Number(m) / 100).toLocaleString('en-IN')}`;
@@ -12,8 +13,9 @@ export default function PayoutsPage() {
   const load = useCallback(() => apiRequest<Row[]>('/admin/resale/authors').then(setRows).catch((e: Error) => setError(e.message)), []);
   useEffect(() => { void load(); }, [load]);
 
+  const [ask, dialog] = useDialog();
   async function review(ids: string[]) {
-    const reason = window.prompt('Review note (what you checked):')?.trim();
+    const reason = await ask({ title: 'Approve royalties for payment', input: { label: 'Review note (what you checked)', minLength: 3 } });
     if (!reason) return;
     setError('');
     try { for (const id of ids) await apiRequest(`/admin/royalties/${id}/payable`, { method: 'POST', body: JSON.stringify({ reason }) }); }
@@ -31,5 +33,5 @@ export default function PayoutsPage() {
         <input name="ref" required minLength={4} maxLength={100} placeholder="Bank transfer reference" aria-label="Bank transfer reference" /> <button className="primary">Mark {rupees(r.owedMinor)} paid</button>
       </form>}
     </section>)}
-  </main>;
+  {dialog}</main>;
 }

@@ -3,20 +3,18 @@ import { creditReward } from './buyer-reward';
 // Resale money split and ownership settlement. Only type imports and pure helpers here,
 // so the ownership rules can be tested without a database.
 import type { Prisma } from '@prisma/client';
+import { getSplits } from '../payments/split-settings';
 import { publicationGrantBlockReason } from '../entitlements/entitlement-policy';
 
 export const RESALE_RESERVATION_MS = 15 * 60 * 1000;
 
 export type ResaleConfig = { authorRoyaltyBps: number; platformFeeBps: number };
 
-/** Returns null unless resale is explicitly enabled AND both rates are valid. */
+/** Null unless resale is switched on. Rates come from the revenue shares; Folio's is what is left. */
 export function resaleConfig(env: Record<string, string | undefined>): ResaleConfig | null {
   if (env.FOLIO_RESALE_ENABLED !== 'true') return null;
-  const parse = (v: string | undefined) => (v && /^(0|[1-9]\d{0,3})$/.test(v) ? Number(v) : null);
-  const authorRoyaltyBps = parse(env.FOLIO_RESALE_AUTHOR_ROYALTY_BPS);
-  const platformFeeBps = parse(env.FOLIO_RESALE_PLATFORM_FEE_BPS);
-  if (authorRoyaltyBps === null || platformFeeBps === null || authorRoyaltyBps + platformFeeBps >= 10_000) return null;
-  return { authorRoyaltyBps, platformFeeBps };
+  const { resaleAuthorBps, resaleSellerBps, resaleBuyerBps } = getSplits(env);
+  return { authorRoyaltyBps: resaleAuthorBps, platformFeeBps: 10_000 - resaleAuthorBps - resaleSellerBps - resaleBuyerBps };
 }
 
 /** Integer paise split. Rounding remainders go to the seller, so the parts always equal the price. */
@@ -108,7 +106,7 @@ export async function settleResale(tx: Prisma.TransactionClient, order: ResaleOr
   await db.transferSettlement.create({ data: {
     transferId: request.id, orderId: order.id, sellerUserId: request.sellerUserId, sellerSourceOrderId: seller.sourceOrderId ?? null,
     grossMinor: item.unitPriceMinor, authorRoyaltyMinor: item.authorEarningsMinor, platformFeeMinor: item.commissionMinor,
-    sellerProceedsMinor: item.sellerProceedsMinor, currency: item.currency, status: 'PAID',
+    sellerProceedsMinor: item.sellerProceedsMinor, buyerRewardMinor: item.buyerRewardMinor ?? 0n, currency: item.currency, status: 'PAID',
   } });
   await creditReward(tx, order.userId, order.id, item.buyerRewardMinor ?? 0n);
   if (item.sellerProceedsMinor > 0n) await postEntry(tx, { userId: request.sellerUserId, category: 'REWARD', amountMinor: item.sellerProceedsMinor, reason: 'Coins from your resale', idempotencyKey: `seller:${order.id}` });

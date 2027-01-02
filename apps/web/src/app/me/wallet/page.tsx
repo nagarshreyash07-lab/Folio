@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import WithdrawCoins from '@/components/withdraw-coins';
 import styles from '@/app/me/wallet/wallet.module.css';
 
 type Wallet = { balanceMinor: string; entries: Array<{ id: string; amountMinor: string; reason: string; createdAt: string }> };
@@ -12,9 +13,8 @@ export default function WalletPage() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    apiRequest<Wallet>('/me/transfers/wallet').then(setWallet).catch((e: Error) => setError(e.message));
-  }, []);
+  const load = useCallback(() => { apiRequest<Wallet>('/me/transfers/wallet').then(setWallet).catch((e: Error) => setError(e.message)); }, []);
+  useEffect(load, [load]);
 
   return (
     <main className={styles.page}>
@@ -27,9 +27,10 @@ export default function WalletPage() {
             <img className={styles.coin} src="/pixel/coin.svg" alt="" />
             <div>
               <p className={styles.balance}>{coins(wallet.balanceMinor)}</p>
-              <p className={styles.muted}>Reward coins</p>
+              <p className={styles.muted}>Folio Coins</p>
             </div>
           </section>
+          <WithdrawCoins onChange={load} />
           <h2>History</h2>
           {wallet.entries.length === 0 ? (
             <>

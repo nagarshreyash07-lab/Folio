@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { SessionGuard } from '../auth/session.guard';
+import { assertNotOwnAccount } from '../security/own-account';
 import { PrismaService } from '../database/prisma.service';
 
 class RemoveListingDto { @IsString() @MinLength(5) @MaxLength(500) reason!: string; }
@@ -48,6 +49,7 @@ export class AdminResaleController {
 
   /** Records a bank transfer the admin has already made. No money moves here. */
   @Post('authors/:id/paid') async paid(@Req() req: Request, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: PayoutDto) {
+    assertNotOwnAccount(req.user!.id, id);
     return this.prisma.$transaction(async (tx) => {
       const db = tx as any;
       const open = await db.royalty.findMany({ where: { authorUserId: id, status: 'PAYABLE' }, select: { id: true, netMinor: true, orderItem: { select: { order: { select: { refunds: { where: { OR: [{ status: { in: ['SUBMISSION_UNKNOWN', 'PENDING'] } }, { status: 'PROCESSED', settledAt: null }] }, select: { id: true } } } } } } } });

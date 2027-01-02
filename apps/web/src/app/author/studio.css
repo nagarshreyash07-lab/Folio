@@ -1,0 +1,16 @@
+.st-nav{display:flex;gap:4px;overflow-x:auto;max-width:1100px;margin:12px auto 0;padding:0 16px;border-bottom:4px dotted var(--line)}
+.st-nav a{padding:10px 14px;white-space:nowrap;border-bottom:3px solid transparent}
+.st-nav a[aria-current]{border-color:var(--wine);color:var(--wine);font-weight:600}
+.st-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.st-metrics{display:flex;flex-wrap:wrap;gap:8px 28px;padding:12px 0;border-block:1px solid var(--line)}
+.st-metrics b{font-size:1.4rem;margin-right:6px}
+.st-filters{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
+.st-scroll{overflow-x:auto}
+.st-table{width:100%;border-collapse:collapse;min-width:640px}
+.st-table th,.st-table td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+.st-status{display:inline-block;padding:2px 8px;border:2px solid var(--line);font-size:.8rem;white-space:nowrap}
+.st-status[data-s=APPROVED],.st-status[data-s=PUBLISHED],.st-status[data-s=CLEAN]{border-color:#47734f;color:#2f5a38}
+.st-status[data-s=REJECTED],.st-status[data-s=NEEDS_CHANGES],.st-status[data-s=SUSPENDED]{border-color:var(--wine);color:var(--wine)}
+.st-steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
+.st-steps li{flex:1;min-width:100px;padding-top:8px;border-top:6px solid var(--line);font-size:.85rem;color:var(--muted)}
+.st-steps li[data-done=true]{border-color:var(--wine);color:var(--ink)}

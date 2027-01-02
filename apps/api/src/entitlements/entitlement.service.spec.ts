@@ -8,7 +8,7 @@ const publication = () => ({
   publishedVersion: { id: 'version-1', originalFile: { status: 'CLEAN' } },
   publishedLicence: {
     id: 'licence-1', status: 'APPROVED', territoryMode: 'WORLDWIDE',
-    validFrom: new Date('2026-01-01T00:00:00.000Z'), expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+    validFrom: new Date('2026-01-01T00:00:00.000Z'), expiresAt: new Date('2099-01-01T00:00:00.000Z'),
     publicationVersionId: 'version-1', rights: [{ rightType: 'ONLINE_READING', allowed: true }],
   },
 });

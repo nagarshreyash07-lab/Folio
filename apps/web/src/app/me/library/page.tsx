@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import OfflineButton from '@/components/offline-button';
+import { useDialog } from '@/components/dialog';
 
 type LibraryItem = {
   id: string;
@@ -36,6 +38,7 @@ export default function LibraryPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const [ask, dialog] = useDialog();
   async function loadLibrary() {
     setLoading(true); setError('');
     try { setItems(await apiRequest<LibraryItem[]>('/library')); }
@@ -48,7 +51,7 @@ export default function LibraryPage() {
   const visible = useMemo(() => filter === 'ALL' ? items : items.filter((item) => item.status === filter), [items, filter]);
 
   async function sell(entitlementId: string) {
-    const rupees = window.prompt('Asking price in rupees. After a sale completes you lose access to this book.');
+    const rupees = await ask({ title: 'Sell this book', message: 'After a sale completes you lose access to this book.', input: { label: 'Asking price in rupees', maxLength: 10 }, confirmLabel: 'List for sale' });
     if (!rupees) return;
     if (!/^\d{1,7}(\.\d{1,2})?$/.test(rupees.trim())) { setError('Enter a price such as 149 or 149.50.'); return; }
     setError(''); setNotice('');
@@ -103,11 +106,11 @@ export default function LibraryPage() {
             {item.progress && <div className="library-progress"><div><span>Reading progress</span><strong>{progress}%</strong></div><div className="reader-progress-track"><span style={{ width: `${progress}%` }} /></div><small>Last read {new Date(item.progress.lastReadAt).toLocaleDateString()}</small></div>}
             {!item.accessAvailable && item.accessReason && <p className="library-access-reason">{item.accessReason}</p>}
             {item.recentBookmarks.length > 0 && <p className="library-bookmarks">Recent bookmarks: {item.recentBookmarks.map((bookmark) => bookmark.label || `Section ${bookmark.assetSequence}`).join(' · ')}</p>}
-            <div className="library-actions">{item.accessAvailable && item.publication.slug ? <Link className="primary" href={`/read/${encodeURIComponent(item.publication.slug)}`}>Continue reading</Link> : <Link className="secondary" href={item.publication.slug ? `/catalogue/${encodeURIComponent(item.publication.slug)}` : '/catalogue'}>View publication</Link>}{item.status === 'ACTIVE' && ['PURCHASE', 'TRANSFER'].includes(item.sourceType) && <><button className="text-button" onClick={() => void sell(item.id)}>Resell</button><button className="text-button" onClick={() => void withdraw(item.id)}>Withdraw listing</button></>}<button className="text-button" onClick={() => void toggleHistory(item.id)}>{historyOpen[item.id] ? 'Hide access history' : 'Access history'}</button></div>
+            <div className="library-actions">{item.accessAvailable && <OfflineButton publicationId={item.publication.id} />}{item.accessAvailable && item.publication.slug ? <Link className="primary" href={`/read/${encodeURIComponent(item.publication.slug)}`}>Continue reading</Link> : <Link className="secondary" href={item.publication.slug ? `/catalogue/${encodeURIComponent(item.publication.slug)}` : '/catalogue'}>View publication</Link>}{item.status === 'ACTIVE' && ['PURCHASE', 'TRANSFER'].includes(item.sourceType) && <><button className="text-button" onClick={() => void sell(item.id)}>Resell</button><button className="text-button" onClick={() => void withdraw(item.id)}>Withdraw listing</button></>}<button className="text-button" onClick={() => void toggleHistory(item.id)}>{historyOpen[item.id] ? 'Hide access history' : 'Access history'}</button></div>
             {historyOpen[item.id] && <div className="library-history">{!histories[item.id] ? <p>Loading history…</p> : (histories[item.id] ?? []).length === 0 ? <p>No history entries are available.</p> : (histories[item.id] ?? []).map((entry) => <div key={entry.id}><strong>{label(entry.action)}</strong><small>{new Date(entry.createdAt).toLocaleString()} · {entry.actor?.profile?.displayName ?? 'System'}</small>{entry.reason && <p>{entry.reason}</p>}</div>)}</div>}
           </div>
         </article>;
       })}
     </section>}
-  </main>;
+  {dialog}</main>;
 }

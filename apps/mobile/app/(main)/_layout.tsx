@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, router, Tabs } from 'expo-router';
 import { useWindowDimensions, View, Pressable, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../features/auth/session';
@@ -17,7 +17,7 @@ function Navigation({ state, emitter, navigateToTab }: TabBarProps) {
 export default function MainLayout() {
   const session = useSession(); const rail = useWindowDimensions().width >= 600;
   if (session.loading) return <Loading />;
-  if (session.error) return <Screen><Notice error>{session.error}</Notice><Action title="Retry" onPress={() => void session.retry()} /></Screen>;
+  if (session.error) return <Screen><Notice error>{session.error}</Notice><Action title="Retry" onPress={() => void session.retry()} /><Action secondary title="Open downloads" onPress={() => router.push('/offline')} /></Screen>;
   if (!session.user) return <Redirect href="/login" />;
   return <View style={{ flex: 1, backgroundColor: theme.colors.paper }}><Tabs tabBar={(props) => <Navigation {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.paper }, tabBarPosition: rail ? 'left' : 'bottom' }}><Tabs.Screen name="home" /><Tabs.Screen name="catalogue" /><Tabs.Screen name="library" /><Tabs.Screen name="messages" /><Tabs.Screen name="more" /></Tabs></View>;
 }

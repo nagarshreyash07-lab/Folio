@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { wipeOffline } from '@/lib/offline';
 import { apiRequest } from '@/lib/api';
 import { useSession } from './session';
 
@@ -20,6 +21,7 @@ export default function SiteHeader() {
   }, [user, path, router]);
 
   async function signOut() {
+    await wipeOffline().catch(() => undefined);
     await apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
     clear();
     router.push('/');
@@ -32,12 +34,12 @@ export default function SiteHeader() {
   const canReview = isAdmin || has('REVIEWER');
 
   let section: [string, string][] = [];
-  if (user && within(path, '/me')) section = [['/me', 'Home'], ['/me/library', 'Library'], ['/me/wallet', 'Wallet'], ['/me/messages', 'Messages'], ['/me/settings', 'Settings']];
+  if (user && within(path, '/me')) section = [['/me', 'Home'], ['/me/library', 'Library'], ['/me/wallet', 'Wallet'], ['/offline', 'Downloads'], ['/me/messages', 'Messages'], ['/me/settings', 'Settings']];
   else if (user && within(path, '/author')) section = [['/author', 'Dashboard'], ['/author/books', 'Books'], ['/author/earnings', 'Earnings']];
-  else if (canReview && within(path, '/admin')) section = isAdmin ? [['/admin', 'Dashboard'], ['/admin/reviews', 'Reviews'], ['/admin/payouts', 'Payouts'], ['/admin/refunds', 'Refunds'], ['/admin/reports', 'Reports'], ['/admin/gifts', 'Gifts'], ['/admin/resale', 'Resale']] : [['/admin/reviews', 'Reviews']];
+  else if (canReview && within(path, '/admin')) section = isAdmin ? [['/admin', 'Dashboard'], ['/admin/reviews', 'Reviews'], ['/admin/payouts', 'Payouts'], ['/admin/refunds', 'Refunds'], ['/admin/reports', 'Reports'], ['/admin/resale', 'Resale'], ['/admin/withdrawals', 'Withdrawals'], ['/admin/disputes', 'Disputes'], ['/admin/activity', 'Activity'], ['/admin/ownership', 'Ownership']] : [['/admin/reviews', 'Reviews']];
 
   let tabs: [string, string][] = [];
-  if (user && within(path, '/me/library')) tabs = [['/me/library', 'Books'], ['/me/library/resales', 'Resales'], ['/me/library/gifts', 'Gifts']];
+  if (user && within(path, '/me/library')) tabs = [['/me/library', 'Books'], ['/me/library/resales', 'Resales']];
   else if (user && within(path, '/me/wallet')) tabs = [['/me/wallet', 'Coins'], ['/me/wallet/orders', 'Orders']];
   // A parent section stays highlighted on its sub-pages; the two home links only on themselves.
   const current = (href: string) => (path === href || (href !== '/me' && href !== '/author' && href !== '/admin' && within(path, href)) ? 'page' : undefined);

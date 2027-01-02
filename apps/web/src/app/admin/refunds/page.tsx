@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api';
+import { useDialog } from '@/components/dialog';
 
 type Order = { id: string; orderNumber: string; status: string; needsReview: string | null; email: string; title: string; createdAt: string; remainingMinor: string };
 type Pending = { id: string; providerReceipt: string; amountMinor: string; status: string };
@@ -13,11 +14,12 @@ function OrderRow({ order, done }: { order: Order; done: (message: string) => vo
   const [busy, setBusy] = useState(false);
   // The same request keeps the same key, so retrying after a network error cannot refund twice.
   const key = useRef({ request: '', value: '' });
+  const [ask, dialog] = useDialog();
 
   async function refund() {
     if (!/^\d+(\.\d{1,2})?$/.test(rupees) || Number(rupees) <= 0) { setError('Enter an amount such as 149 or 149.50.'); return; }
     if (reason.trim().length < 5) { setError('Give a reason of at least 5 characters.'); return; }
-    if (!window.confirm(`Refund ₹${rupees} to ${order.email}? This sends money back through Razorpay.`)) return;
+    if (await ask({ title: `Refund ₹${rupees} to ${order.email}?`, message: 'This sends money back through Razorpay.', confirmLabel: 'Send refund' }) === null) return;
     const amountMinor = String(Math.round(Number(rupees) * 100));
     const request = `${amountMinor}:${reason.trim()}`;
     if (key.current.request !== request) key.current = { request, value: crypto.randomUUID() };
@@ -37,7 +39,7 @@ function OrderRow({ order, done }: { order: Order; done: (message: string) => vo
     <label className="field-label">Reason<input className="text-input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <button className="secondary" type="button" disabled={busy} onClick={() => void refund()}>{busy ? 'Refunding…' : 'Refund'}</button>
-  </article>;
+  {dialog}</article>;
 }
 
 export default function RefundsPage() {

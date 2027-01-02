@@ -1,3 +1,38 @@
+# Handoff, 1 January 2027 (trust this over older sections below)
+
+## Implemented and tested (API tests incl. real PostgreSQL)
+- Fixed: every resale checkout failed a database check (buyer share left out).
+- New sale split 10% Folio / 90% author. Earnings totals cover all royalties.
+- Stale unpaid orders are replaced after a price or terms change; late payments settle; a second payment for an owned book is flagged, with no royalty.
+- Administrators cannot refund, approve, pay out or decide disputes for themselves.
+- Coin withdrawals: request, ledger, approve, paid, failed, reject, cancel. Both coin sources are OFF.
+- Resale rates come from the FOLIO_SPLIT_* values; the real platform rate is recorded.
+- Offline licences (7 days, AES-256-GCM per licence), disputes, activity signals, ownership records.
+
+## Checked in headless Chromium (storage stubbed)
+Sign in, save offline, ciphertext and non-exportable keys, read with network off, deletion after revocation,
+coin setting, withdrawal request to paid, ownership search, old-address redirects.
+
+## Partial or not tested
+- Android offline reading: typechecks and bundles only. Never run on a device.
+- Web sign-out wiping downloads: written; the browser test step did not complete.
+- Offline, opening other web pages may show a cached page instead of redirecting to /offline. Go to /offline.
+- Offline reader: bookmarks and notes only, no drawing or highlighting.
+- Dispute button, refund and payout dialogs, message and reader-notes dialogs: build only.
+- The database-copy upgrade path in LOCAL_SETUP.md: not rehearsed.
+- Razorpay, object storage, ClamAV, email: not run. `pnpm e2e:razorpay` needs your test keys.
+
+## Owner decisions (unchanged in code)
+Withdrawable coins; fully refunded resale (today: buyer loses the book, coins are taken back where unspent, seller does not get the book back); maximum resales per copy (no platform limit).
+
+## Choices made that you can change
+Spending counts against non-withdrawable coins first. Payouts go to a UPI ID. Offline needs the licence's offline right. No cap on offline devices.
+
+## Notes
+Orders created before this change keep their old split. Changing SESSION_SECRET makes devices download again.
+
+---
+
 # Status (27 Dec 2026, merge and Android pass)
 
 Read docs/ANDROID_RELEASE.md for commands. The app is NOT release-ready: no APK built, nothing run on a device.

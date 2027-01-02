@@ -16,11 +16,11 @@ Accounts: admin@folio.local, author@folio.local, reader1@folio.local, reader2@fo
 
 If Poppler is not on PATH, set `PDFTOPPM_BIN` and `PDFINFO_BIN` in `.env` to the full `.exe` paths.
 
-## Existing database (created with `prisma db push`)
+## Upgrading your existing database
 
-Run in PowerShell from C:\Codingthings\FOLIO. Stop the site and workers first.
+PowerShell, in C:\Codingthings\FOLIO, with the site and workers stopped. Never use `prisma db push`.
 
-1. Back up, and confirm the file is not empty:
+1. Back up first, and check the file is not empty:
 
 ```
 docker compose up -d postgres
@@ -30,25 +30,25 @@ docker compose cp postgres:/tmp/folio.dump backups/folio-before-upgrade.dump
 Get-Item backups/folio-before-upgrade.dump
 ```
 
-2. Rehearse on a copy:
+2. `pnpm install`, then `pnpm exec prisma migrate status`.
+
+3a. If it shows some migrations as applied and others as pending: `pnpm db:deploy`.
+
+3b. If it shows that none are applied although your tables exist (the database was made with `db push`), stop.
+Build a new database from the migrations and copy the data into it. The old one stays untouched.
+This path has not been rehearsed; check the copied data before switching.
 
 ```
-docker compose exec postgres createdb -U folio folio_rehearsal
-docker compose exec postgres pg_restore -U folio -d folio_rehearsal /tmp/folio.dump
-$env:DATABASE_URL = "postgresql://folio:folio_dev_only@localhost:5432/folio_rehearsal?schema=public"
-pnpm install
-pnpm exec prisma db push
-pnpm exec prisma migrate resolve --applied 20261226000000_init
+docker compose exec postgres createdb -U folio folio_new
+$env:DATABASE_URL = "postgresql://folio:folio_dev_only@localhost:5432/folio_new?schema=public"
 pnpm db:deploy
+docker compose exec postgres sh -c "pg_dump -U folio -d folio --data-only --disable-triggers --exclude-table=_prisma_migrations -f /tmp/data.sql && psql -U folio -d folio_new -v ON_ERROR_STOP=1 -1 -f /tmp/data.sql"
 Remove-Item Env:DATABASE_URL
 ```
 
-3. If every step succeeded, run the same `db push`, `migrate resolve` and `db:deploy` against the real database
-(check that `.env` points to it). If your user, password or database name differ, change them above.
+If the copy succeeds, set the database name in `.env` to `folio_new`. If it fails, nothing was copied; keep the error.
 
-Do not add `--accept-data-loss` if `db push` asks for it; stop and check why.
-If `db:deploy` fails on the guards migration, existing rows break one of its rules; fix the rows,
-run `pnpm exec prisma migrate resolve --rolled-back 20261226000100_guards`, then deploy again.
+4. `pnpm prisma generate`, delete `apps\web\.next`, then `pnpm -r build`.
 
 ## End-to-end run with Razorpay test keys
 
@@ -60,8 +60,6 @@ RAZORPAY_KEY_ID=rzp_test_...
 RAZORPAY_KEY_SECRET=...
 RAZORPAY_WEBHOOK_SECRET=<any long random text>
 FOLIO_RESALE_ENABLED=true
-FOLIO_RESALE_AUTHOR_ROYALTY_BPS=4000
-FOLIO_RESALE_PLATFORM_FEE_BPS=1000
 ```
 
 2. `pnpm start:local`, and wait until ClamAV is ready.
@@ -72,3 +70,21 @@ It writes test books, orders and refunds into the database the site is using. To
 point `DATABASE_URL` at a separate database first (`docker compose exec postgres createdb -U folio folio_e2e`).
 Uploads are limited to 5 per author per hour and one run uses 4, so wait an hour between runs.
 The `@folio.local` accounts keep their old password if they already exist; in a new database they take `SEED_PASSWORD`.
+
+## Tests that use a real database
+
+Make an empty database whose name contains "test" (it is wiped on every run):
+
+```
+docker compose exec postgres createdb -U folio folio_test
+$env:DATABASE_URL = "postgresql://folio:folio_dev_only@localhost:5432/folio_test?schema=public"
+pnpm db:deploy
+$env:TEST_DATABASE_URL = $env:DATABASE_URL
+pnpm --filter @folio/api exec jest --runInBand
+Remove-Item Env:DATABASE_URL, Env:TEST_DATABASE_URL
+```
+
+## Offline reading
+
+The web offline page needs a production build (`pnpm -r build`, then start), not `pnpm dev`.
+Android needs a new development build (`pnpm --filter @folio/mobile android`) because a native library was added.

@@ -3,7 +3,7 @@
 1. In your own `.env`, set `CLAMAV_HOST=localhost`.
 2. `docker compose up -d` (first ClamAV start downloads virus definitions and can take several minutes).
 3. `pnpm install && pnpm prisma generate && pnpm db:seed-roles`
-On a new, empty local database, create the tables first with `pnpm prisma db push` (the repo has no migrations).
+The repo has migrations: create or update tables with `pnpm db:deploy`. See docs/LOCAL_SETUP.md.
 4. `pnpm -r build && pnpm -r test`, then `pnpm dev`.
 5. Make the admin (registered, email-verified account): `pnpm admin:grant you@example.com`
 6. Books already stuck in draft: Author > Manuscripts > "Scan again".

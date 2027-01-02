@@ -19,6 +19,12 @@ export async function reserveCoins(tx: Prisma.TransactionClient, userId: string,
 
 const findEntry = (tx: Prisma.TransactionClient, idempotencyKey: string) => (tx as any).walletEntry.findUnique({ where: { idempotencyKey } });
 
+/** True once the coins held by an order have been given back and not taken again. */
+export async function coinsReleased(tx: Prisma.TransactionClient, orderId: string) {
+  if (await findEntry(tx, `redeem-retake:${orderId}`)) return !!await findEntry(tx, `redeem-release-retake:${orderId}`);
+  return !!await findEntry(tx, `redeem-release:${orderId}`);
+}
+
 /** Return held coins once when an order errors, expires or is fully refunded. */
 export async function releaseCoins(tx: Prisma.TransactionClient, orderId: string) {
   const retake = await findEntry(tx, `redeem-retake:${orderId}`);
